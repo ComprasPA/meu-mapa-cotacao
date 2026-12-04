@@ -11,6 +11,7 @@ import streamlit as st
 
 import ncm_cadastro
 import rtc_client as rtc
+import tributos_estimativa
 import tributos_mapa
 from logica_cotacao import formatar_brl, normalizar_codigo
 
@@ -41,12 +42,10 @@ def _assinatura(df_final, params):
 
 
 def secao_tributos(df_final):
-    ncm_map = _ncm_por_codigo()
     if not _api_disponivel():
-        if ncm_map:
-            st.caption("🧾 Tributos CBS/IBS: calculadora da Receita não encontrada em "
-                       f"{rtc.base_url()}. Inicie com calculadora-rtc-integracao\\iniciar_api.ps1.")
+        _secao_estimativa(df_final)
         return
+    ncm_map = _ncm_por_codigo()
 
     st.markdown("---")
     st.subheader("🧾 Tributos CBS/IBS — Calculadora da Receita Federal")
@@ -110,13 +109,8 @@ def secao_tributos(df_final):
     _consulta_ncm_cclasstrib(ncm_map, data_fg)
 
 
-def _mostrar_resultado(df_final, posicoes, linhas, resultado, data_fg):
-    for a in resultado.alertas:
-        (st.error if a.bloqueante else st.warning)(a.mensagem)
-    if not resultado.itens:
-        return
-
-    tabela = tributos_mapa.tabela_resultado(df_final, posicoes, linhas, resultado)
+def _mostrar_tabela(tabela):
+    """Totais, tabela por item e resumo por fornecedor (comum aos dois modos)."""
     calc = tabela[tabela["Total tributos (R$)"].notna()]
     base = calc["Base (R$)"].sum()
     cbs, ibs, total = calc["CBS (R$)"].sum(), calc["IBS (R$)"].sum(), calc["Total tributos (R$)"].sum()
@@ -126,12 +120,6 @@ def _mostrar_resultado(df_final, posicoes, linhas, resultado, data_fg):
     m2.metric("CBS", formatar_brl(cbs))
     m3.metric("IBS", formatar_brl(ibs))
     m4.metric("Total de tributos", formatar_brl(total))
-
-    erros = tabela[tabela["Total tributos (R$)"].isna()]
-    if not erros.empty:
-        st.warning(f"{len(erros)} item(ns) a calculadora recusou (veja Status/Observação na tabela).")
-    if any(i.simulado for i in resultado.itens):
-        st.info("Cálculo simulado: alíquotas nominais informadas por você, não da tabela da Receita.")
 
     exibir = tabela.copy()
     for col in ("Base (R$)", "CBS (R$)", "IBS (R$)", "Total tributos (R$)"):
@@ -146,6 +134,60 @@ def _mostrar_resultado(df_final, posicoes, linhas, resultado, data_fg):
     for col in ("Base (R$)", "CBS (R$)", "IBS (R$)", "Total tributos (R$)"):
         resumo[col] = resumo[col].apply(formatar_brl)
     st.table(resumo.set_index("Fornecedor"))
+
+
+def _secao_estimativa(df_final):
+    """Sem a API da Receita (Streamlit Cloud): estimativa por alíquotas informadas."""
+    st.markdown("---")
+    st.subheader("🧾 Tributos CBS/IBS — Estimativa")
+    st.caption("Estimativa sobre o valor cotado de cada item (melhor cotação), em tributação integral. "
+               "Não consulta NCM nem enquadramento: para o cálculo oficial da Receita, rode o Mapa "
+               "localmente com a calculadora (calculadora-rtc-integracao\\iniciar_api.ps1).")
+
+    data_fg = st.date_input("Data do fato gerador", value=datetime.date.today(), key="est_data")
+    padrao = tributos_estimativa.aliquotas_padrao(data_fg.year)
+    if data_fg.year >= 2027:
+        st.warning("A partir de 2027 não há alíquotas de referência: informe as nominais (%).")
+    else:
+        st.caption("Alíquotas de referência de 2026 (LC 214/2025): CBS 0,9% e IBS 0,1%.")
+    c1, c2, c3 = st.columns(3)
+    chave = data_fg.year >= 2027  # muda a chave ao cruzar 2027 para recarregar o padrão
+    aliquotas = {
+        "cbs": c1.number_input("CBS (%)", min_value=0.0, step=0.1, value=float(padrao["cbs"]),
+                               key=f"est_cbs_{chave}"),
+        "ibs_uf": c2.number_input("IBS estadual (%)", min_value=0.0, step=0.01, value=float(padrao["ibs_uf"]),
+                                  key=f"est_uf_{chave}"),
+        "ibs_mun": c3.number_input("IBS municipal (%)", min_value=0.0, step=0.01,
+                                   value=float(padrao["ibs_mun"]), key=f"est_mun_{chave}"),
+    }
+    tabela = tributos_estimativa.calcular(df_final, aliquotas)
+    if tabela.empty:
+        st.info("Nenhum item com valor cotado para estimar.")
+        return
+    _mostrar_tabela(tabela)
+    with st.expander("⚠️ Cautelas desta estimativa"):
+        st.markdown(
+            "- Estimativa: aplica as alíquotas acima sobre o valor cotado, sem validar NCM, CST ou "
+            "classificação tributária (cClassTrib).\n"
+            "- O valor cotado é usado como base de cálculo; se o preço do fornecedor já embute tributos, "
+            "o valor real pode diferir. Validar com o time tributário.\n"
+            "- Itens com alíquota reduzida, isenção ou Imposto Seletivo precisam de ajuste.\n"
+            "- Cálculo oficial: calculadora da Receita Federal rodando localmente.")
+
+
+def _mostrar_resultado(df_final, posicoes, linhas, resultado, data_fg):
+    for a in resultado.alertas:
+        (st.error if a.bloqueante else st.warning)(a.mensagem)
+    if not resultado.itens:
+        return
+
+    tabela = tributos_mapa.tabela_resultado(df_final, posicoes, linhas, resultado)
+    _mostrar_tabela(tabela)
+    erros = tabela[tabela["Total tributos (R$)"].isna()]
+    if not erros.empty:
+        st.warning(f"{len(erros)} item(ns) a calculadora recusou (veja Status/Observação na tabela).")
+    if any(i.simulado for i in resultado.itens):
+        st.info("Cálculo simulado: alíquotas nominais informadas por você, não da tabela da Receita.")
 
     with st.expander("📖 Memória de cálculo da Receita"):
         for item in resultado.itens:
