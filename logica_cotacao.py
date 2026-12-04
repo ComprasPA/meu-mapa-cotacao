@@ -283,7 +283,22 @@ def processar_mapa_cotacao(cotacao: pd.DataFrame, base_precos: pd.DataFrame):
         if valor_cotado <= 0:
             valor_cotado = limpar_valor(row[c_vlr]) if c_vlr and pd.notna(row[c_vlr]) else 0.0
         if valor_cotado <= 0:
+            # Fallback pra quando nenhuma coluna de valor unitário foi
+            # reconhecida pelo nome: varre as colunas "sobrando" (nunca as
+            # já identificadas por papel - código, item, descrição etc.)
+            # procurando o primeiro número positivo diferente da
+            # quantidade. Sem essa exclusão, um Código de produto
+            # puramente numérico (ex.: "1268", formato padrão do TOTVS) é
+            # a primeira coluna numérica da linha e acaba sendo lido como
+            # se fosse o preço.
+            colunas_identificadas = {
+                c for c in (c_item, c_cod, c_desc, c_unid, c_qtd, c_forn,
+                            c_status, c_total, c_desconto, c_vlr)
+                if c
+            }
             for col_nome in row.index:
+                if col_nome in colunas_identificadas:
+                    continue
                 val_tentativa = limpar_valor(row[col_nome])
                 if val_tentativa > 0 and val_tentativa != qtd:
                     valor_cotado = val_tentativa

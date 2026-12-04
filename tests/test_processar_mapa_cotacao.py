@@ -311,13 +311,9 @@ class TestRepresentatividade:
 class TestColunaValorAlternativa:
     def test_sem_coluna_de_valor_reconhecivel_tenta_outra_coluna_numerica(self):
         # Export "cru" às vezes não tem uma coluna óbvia de valor: a função
-        # cai para a primeira coluna com número > 0 e diferente da
-        # quantidade. NOTA: esse fallback varre TODAS as colunas da linha,
-        # inclusive a própria coluna de código — por isso o código aqui
-        # precisa ter um prefixo não numérico ("SKU-1268"), senão o valor
-        # "1268" (parseado pelo limpar_valor da própria coluna Código) seria
-        # escolhido antes da "Coluna Misteriosa" (ver observação no
-        # relatório: comportamento real, não corrigido nesta tarefa).
+        # cai para a primeira coluna "sobrando" (nunca uma já identificada
+        # por papel - código, item, descrição, qtd, fornecedor etc.) com
+        # número > 0 e diferente da quantidade.
         cotacao = pd.DataFrame({
             'Código': ['SKU-1268'],
             'Descrição': ['Parafuso'],
@@ -337,14 +333,13 @@ class TestColunaValorAlternativa:
         df_final, _ = processar_mapa_cotacao(cotacao, _base_precos([]))
         assert df_final.empty
 
-    def test_codigo_puramente_numerico_sem_coluna_de_valor_e_confundido_com_preco(self):
-        # Comportamento real documentado (NÃO é o comportamento desejado, e
-        # NÃO foi corrigido nesta tarefa — ver relatório): quando o código
-        # do produto é só dígitos (o formato real do TOTVS, ex. "1268") e o
-        # mapa não tem nenhuma coluna reconhecível de valor unitário, o
-        # fallback de "primeira coluna numérica positiva" pega o PRÓPRIO
-        # CÓDIGO como se fosse o preço, porque ele aparece antes de
-        # qualquer outra coluna numérica na linha.
+    def test_codigo_puramente_numerico_nao_e_confundido_com_preco(self):
+        # Regressão do bug corrigido: quando o código do produto é só
+        # dígitos (o formato real do TOTVS, ex. "1268") e o mapa não tem
+        # nenhuma coluna reconhecível de valor unitário, o fallback não
+        # deve mais considerar a própria coluna de Código (nem Item,
+        # Descrição, Qtd, Fornecedor etc.) como candidata a preço - só
+        # colunas "sobrando" como "Coluna Misteriosa" entram na varredura.
         cotacao = pd.DataFrame({
             'Código': ['1268'],
             'Descrição': ['Parafuso'],
@@ -354,7 +349,18 @@ class TestColunaValorAlternativa:
         })
         df_final, _ = processar_mapa_cotacao(cotacao, _base_precos([]))
         assert len(df_final) == 1
-        assert df_final.iloc[0]['Valor Cotado (R$)'] == 1268.0
+        assert df_final.iloc[0]['Valor Cotado (R$)'] == 25.0
+
+    def test_codigo_puramente_numerico_sem_nenhuma_coluna_sobrando_e_descartado(self):
+        # Se depois de excluir as colunas identificadas não sobrar nenhuma
+        # coluna candidata a preço, o item é descartado (não confunde mais
+        # o Código com o preço só porque não achou nada melhor).
+        cotacao = pd.DataFrame({
+            'Código': ['1268'], 'Descrição': ['Parafuso'], 'Qtd': ['10'],
+            'Fornecedor': ['Fornecedor A'],
+        })
+        df_final, _ = processar_mapa_cotacao(cotacao, _base_precos([]))
+        assert df_final.empty
 
 
 class TestPrioridadeRazaoSocial:
