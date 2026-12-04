@@ -24,6 +24,7 @@ from logica_cotacao import (
     gerar_pdf,
     gerar_excel,
 )
+from ui_tributos import secao_tributos
 
 # ==============================================================================
 # Configuração da Página
@@ -816,6 +817,8 @@ if not df_final.empty:
             itens_forn['Preço Total (R$)'] = itens_forn['Preço Total (R$)'].apply(formatar_brl)
             st.table(itens_forn.set_index('Item'))
             st.markdown(f"**Total {fornecedor}: {formatar_brl(linha['Valor Total'])}**")
+
+    secao_tributos(df_final)
 elif uploaded_cot is not None:
     st.warning("⚠️ Nenhum item válido encontrado no arquivo carregado.")
 

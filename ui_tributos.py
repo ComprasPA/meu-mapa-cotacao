@@ -1,0 +1,198 @@
+"""Seção "Tributos CBS/IBS" do Mapa de Cotação (calculadora RTC da Receita Federal).
+
+Só aparece quando a API local da calculadora responde; no Streamlit Cloud
+(sem a API) a seção some. Veja calculadora-rtc-integracao\\iniciar_api.ps1.
+"""
+import datetime
+import hashlib
+import os
+
+import streamlit as st
+
+import ncm_cadastro
+import rtc_client as rtc
+import tributos_mapa
+from logica_cotacao import formatar_brl, normalizar_codigo
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def _api_disponivel():
+    return rtc.disponivel()
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _ncm_por_codigo():
+    return ncm_cadastro.carregar_ncm_por_codigo()
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _ufs():
+    return rtc.listar_ufs()
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _municipios(uf):
+    return rtc.listar_municipios(uf)
+
+
+def _assinatura(df_final, params):
+    base = df_final[["Código", "Valor Cotado (R$)", "Qtd"]].astype(str).to_csv(index=False) + repr(params)
+    return hashlib.sha1(base.encode("utf-8")).hexdigest()
+
+
+def secao_tributos(df_final):
+    ncm_map = _ncm_por_codigo()
+    if not _api_disponivel():
+        if ncm_map:
+            st.caption("🧾 Tributos CBS/IBS: calculadora da Receita não encontrada em "
+                       f"{rtc.base_url()}. Inicie com calculadora-rtc-integracao\\iniciar_api.ps1.")
+        return
+
+    st.markdown("---")
+    st.subheader("🧾 Tributos CBS/IBS — Calculadora da Receita Federal")
+    st.caption("Estimativa da LC 214/2025 sobre o valor cotado de cada item (melhor cotação), "
+               "usando o NCM do cadastro de produtos.")
+    if not ncm_map:
+        st.info("Base de NCM do cadastro de produtos não encontrada "
+                "(ExtracaoItensBusca_*.xlsx em consulta-cadastro-produtos\\base).")
+        return
+
+    c1, c2, c3 = st.columns(3)
+    ufs = _ufs()
+    siglas = [s for s, _ in ufs]
+    uf_padrao = os.environ.get("RTC_UF", siglas[0])
+    uf = c1.selectbox("UF do adquirente", siglas, index=siglas.index(uf_padrao) if uf_padrao in siglas else 0,
+                      format_func=lambda s: dict(ufs).get(s, s).title() + f" ({s})", key="rtc_uf")
+    municipios = _municipios(uf)
+    codigos_mun = [c for c, _ in municipios]
+    mun_padrao = int(os.environ.get("RTC_MUNICIPIO", 0) or 0)
+    municipio = c2.selectbox("Município", codigos_mun,
+                             index=codigos_mun.index(mun_padrao) if mun_padrao in codigos_mun else 0,
+                             format_func=lambda c: dict(municipios).get(c, str(c)), key="rtc_mun")
+    data_fg = c3.date_input("Data do fato gerador", value=datetime.date.today(), key="rtc_data")
+
+    c4, c5 = st.columns(2)
+    cst = c4.text_input("CST", value=rtc.CST_PADRAO, key="rtc_cst", max_chars=3)
+    cclasstrib = c5.text_input("cClassTrib", value=rtc.CCLASSTRIB_PADRAO, key="rtc_cclasstrib", max_chars=6,
+                               help="Premissa padrão: 000001 (tributação integral). Confirme com o time tributário.")
+
+    nominais = None
+    if data_fg.year >= 2027:
+        st.warning("A partir de 2027 a calculadora não tem as alíquotas: informe as nominais (%).")
+        n1, n2, n3 = st.columns(3)
+        nominais = {"cbs": n1.number_input("CBS (%)", min_value=0.0, step=0.1, key="rtc_n_cbs"),
+                    "ibsEstadual": n2.number_input("IBS estadual (%)", min_value=0.0, step=0.01, key="rtc_n_uf"),
+                    "ibsMunicipal": n3.number_input("IBS municipal (%)", min_value=0.0, step=0.01, key="rtc_n_mun")}
+
+    linhas, posicoes, sem_ncm = tributos_mapa.preparar_linhas(df_final, ncm_map)
+    params = (uf, municipio, data_fg.isoformat(), cst, cclasstrib, nominais)
+    assinatura = _assinatura(df_final, params)
+
+    if sem_ncm is not None and not sem_ncm.empty:
+        with st.expander(f"⚠️ {len(sem_ncm)} item(ns) sem NCM no cadastro — fora do cálculo"):
+            st.table(sem_ncm[["Item", "Código", "Descrição"]].set_index("Item"))
+
+    if st.button("🧮 Calcular tributos", key="rtc_calcular", disabled=not linhas):
+        operacao = rtc.montar_operacao(linhas, data_fg, uf, municipio, cst, cclasstrib, nominais)
+        try:
+            with st.spinner("Consultando a calculadora..."):
+                st.session_state["rtc_resultado"] = (assinatura, rtc.calcular(operacao))
+        except rtc.ErroCalculadora as e:
+            st.session_state.pop("rtc_resultado", None)
+            st.error(f"Não foi possível calcular: {e}")
+
+    guardado = st.session_state.get("rtc_resultado")
+    if guardado and guardado[0] == assinatura:
+        _mostrar_resultado(df_final, posicoes, linhas, guardado[1], data_fg)
+    elif guardado:
+        st.info("Os dados mudaram desde o último cálculo. Clique em Calcular tributos novamente.")
+
+    _consulta_ncm_cclasstrib(ncm_map, data_fg)
+
+
+def _mostrar_resultado(df_final, posicoes, linhas, resultado, data_fg):
+    for a in resultado.alertas:
+        (st.error if a.bloqueante else st.warning)(a.mensagem)
+    if not resultado.itens:
+        return
+
+    tabela = tributos_mapa.tabela_resultado(df_final, posicoes, linhas, resultado)
+    calc = tabela[tabela["Total tributos (R$)"].notna()]
+    base = calc["Base (R$)"].sum()
+    cbs, ibs, total = calc["CBS (R$)"].sum(), calc["IBS (R$)"].sum(), calc["Total tributos (R$)"].sum()
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Custo da compra (itens calculados)", formatar_brl(base))
+    m2.metric("CBS", formatar_brl(cbs))
+    m3.metric("IBS", formatar_brl(ibs))
+    m4.metric("Total de tributos", formatar_brl(total))
+
+    erros = tabela[tabela["Total tributos (R$)"].isna()]
+    if not erros.empty:
+        st.warning(f"{len(erros)} item(ns) a calculadora recusou (veja Status/Observação na tabela).")
+    if any(i.simulado for i in resultado.itens):
+        st.info("Cálculo simulado: alíquotas nominais informadas por você, não da tabela da Receita.")
+
+    exibir = tabela.copy()
+    for col in ("Base (R$)", "CBS (R$)", "IBS (R$)", "Total tributos (R$)"):
+        exibir[col] = exibir[col].apply(lambda v: "" if v != v or v is None else formatar_brl(v))
+    for col in ("CBS (%)", "IBS (%)"):
+        exibir[col] = exibir[col].apply(
+            lambda v: "" if v != v or v is None else f"{v:.2f}%".replace(".", ","))
+    st.dataframe(exibir, hide_index=True, use_container_width=True)
+
+    st.markdown("**Tributos por fornecedor**")
+    resumo = tributos_mapa.resumo_por_fornecedor(tabela)
+    for col in ("Base (R$)", "CBS (R$)", "IBS (R$)", "Total tributos (R$)"):
+        resumo[col] = resumo[col].apply(formatar_brl)
+    st.table(resumo.set_index("Fornecedor"))
+
+    with st.expander("📖 Memória de cálculo da Receita"):
+        for item in resultado.itens:
+            if not item.ok or not item.memoria:
+                continue
+            origem = df_final.loc[posicoes[item.numero - 1]]
+            st.markdown(f"**Item {origem['Item']} — {origem['Descrição']}**")
+            for rotulo, chave in (("CBS", "cbs"), ("IBS estadual", "ibsUF"), ("IBS municipal", "ibsMun")):
+                if item.memoria.get(chave):
+                    st.caption(f"{rotulo}: {item.memoria[chave]}")
+
+    with st.expander("⚠️ Cautelas desta estimativa"):
+        st.markdown(
+            "- O valor cotado é usado como base de cálculo; se o preço do fornecedor já embute tributos, "
+            "o valor real pode diferir. Validar com o time tributário.\n"
+            "- CST/cClassTrib iguais para todos os itens (padrão 000/000001). Item com enquadramento "
+            "diferente (alíquota reduzida, isenção) precisa de ajuste.\n"
+            "- Itens com Imposto Seletivo (issue #22) e combinações CST x cClassTrib inválidas "
+            "(issue #23) podem sair com imposto zerado sem erro.\n"
+            "- A partir de 2027 as alíquotas nominais vêm de você; o resultado é simulado.\n"
+            f"- Calculadora RFB {resultado.versao_app} / banco {resultado.versao_db}.")
+
+
+def _consulta_ncm_cclasstrib(ncm_map, data_fg):
+    with st.expander("🔎 Consultar NCM e cClassTrib"):
+        d1, d2, d3 = st.columns(3)
+        codigo = d1.text_input("Código do item (ERP)", key="rtc_q_cod")
+        ncm_sugerido = ncm_map.get(normalizar_codigo(codigo), "") if codigo else ""
+        if codigo:
+            d1.caption(f"NCM no cadastro: {ncm_sugerido or 'não encontrado'}")
+        ncm = d2.text_input("NCM", value=ncm_sugerido, key=f"rtc_q_ncm_{ncm_sugerido}", max_chars=8)
+        cclass = d3.text_input("cClassTrib", value=rtc.CCLASSTRIB_PADRAO, key="rtc_q_class", max_chars=6)
+        data_txt = data_fg.isoformat()
+        try:
+            if ncm:
+                info = rtc.consultar_ncm(ncm, data_txt)
+                st.markdown(f"**NCM {ncm}** — {info.get('subitem') or info.get('subposicao')}")
+                st.caption(info.get("capitulo", ""))
+                if info.get("tributadoPeloImpostoSeletivo"):
+                    st.warning("Item tributado pelo Imposto Seletivo.")
+                if cclass:
+                    ap = rtc.ncm_aplicavel(ncm, cclass, data_txt)
+                    (st.success if ap.get("valido") else st.error)(
+                        f"cClassTrib {cclass} {'é' if ap.get('valido') else 'NÃO é'} aplicável a este NCM em {data_txt}.")
+            if cclass:
+                cc = rtc.consultar_cclasstrib(cclass, data_txt)
+                st.markdown(f"**cClassTrib {cclass}** — {cc.get('descricaoTratamentoTributario')}")
+                st.caption(cc.get("descricao", ""))
+        except rtc.ErroCalculadora as e:
+            st.warning(str(e))
