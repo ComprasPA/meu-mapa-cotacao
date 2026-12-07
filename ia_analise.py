@@ -6,11 +6,13 @@ realidade de um comprador na Zona Franca de Manaus e monta o checklist de valida
 Ela não recalcula totais nem define o fornecedor do pedido.
 
 Privacidade: só vai para a API o que está em `montar_payload` (nome do fornecedor, UF,
-regime, semáforo e valores). Nunca CNPJ, contato, e-mail nem telefone. A chamada só acontece
-quando o usuário clica no botão.
+regime, semáforo e valores). Nunca CNPJ, contato, e-mail nem telefone. A chamada é automática
+ao carregar uma cotação nova (ver ui_ia.py); mudar premissas depois só pede nova análise por botão.
 """
 import json
 from datetime import date
+
+import pandas as pd
 
 MODELO_PADRAO = "claude-opus-5-5"
 MAX_ITENS_ENVIADOS = 40          # itens com mais economia; o resto vai só como contagem
@@ -48,25 +50,67 @@ do produto e da cadeia); (c) serviços, importação e compra dentro do AM segue
 LC 214/2025 (crédito condicionado à extinção do débito na operação anterior).
 4. Simples Nacional: o crédito fica limitado ao que o DAS recolheu; seja cauteloso.
 5. Não dê parecer jurídico. Termine indicando o que o time tributário precisa validar.
-6. Se o fornecedor escolhido pelo sistema mudar de acordo com uma premissa que você considera duvidosa, diga qual \
-premissa e em que sentido (quem ganha ou perde se ela mudar).
-7. Seja objetivo: no máximo cerca de 600 palavras, sem repetir a tabela inteira que já foi enviada.
+6. Os "cenarios_de_sensibilidade" já foram calculados pelo sistema (o primeiro é a base). Eles mostram o pedido \
+fechado pelo menor custo real sob premissas favoráveis e desfavoráveis. A tela já exibe a tabela deles ao comprador: \
+NÃO repita a tabela, interprete-a. Diga em quantos cenários cada fornecedor continua vencendo, quais cenários \
+invertem o resultado e por quê.
+7. Você pode apontar qual proposta se sustenta em mais cenários (a mais robusta) e qual depende de uma premissa \
+duvidosa, mas a decisão de compra é sempre do comprador; deixe isso claro numa frase.
+8. Use "historico_de_precos" (preço cotado contra o histórico de compras) para apontar o que é favorável (abaixo da \
+média) e prejudicial (acima do último preço pago ou da média). Se não houver histórico, diga que falta.
+9. Seja objetivo: no máximo cerca de 700 palavras, frases curtas, sem jargão desnecessário. O leitor é um comprador, \
+não um tributarista.
 
-Formato da resposta (markdown):
-## Resumo executivo
-(3 a 5 linhas: quem vence pelo custo real, a diferença para o menor valor da nota, e o grau de confiança)
-## Comparativo
-(tabela curta com os fornecedores: UF, regime, semáforo, nota, crédito, custo real e uma observação)
-## Premissas que merecem atenção
-(lista curta; foco em ZFM, UF de origem, regime e semáforo)
-## Checklist antes de fechar o pedido
-(itens verificáveis: habilitação Suframa do comprador, destino da mercadoria, bem x serviço, frete CIF/FOB, \
+Formato da resposta (markdown, exatamente estes títulos):
+## Leitura geral
+(comece com UM destes selos: ✅ Pode seguir, ⚠️ Seguir com ressalvas ou 🛑 Revisar antes de fechar; depois 2 a 4 linhas: \
+quem vence pelo custo real, a diferença para o menor valor da nota, em quantos cenários isso se mantém e o grau de confiança)
+## Cenários
+(uma linha por cenário, na ordem recebida: o que muda, quem vence, se é favorável ou prejudicial à proposta vencedora)
+## Por fornecedor
+(para cada fornecedor, em ordem de importância: **Nome** e dois marcadores curtos, "✅ Favorável:" e "⚠️ Desfavorável:", \
+com UF, regime, semáforo, crédito, preço contra o histórico e o que mais pesar)
+## Preço contra o histórico
+(2 a 4 linhas)
+## Antes de fechar o pedido
+(checklist verificável: habilitação Suframa do comprador, destino da mercadoria, bem x serviço, frete CIF/FOB, \
 regularidade do fornecedor, o que o tributário deve confirmar)
 ## Perguntas em aberto
 (só o que realmente mudaria a decisão)"""
 
 
-def montar_payload(resumo, escolhas, por_valor, por_custo, p, fichas, contexto=None):
+def resumo_historico(df_final):
+    """Preço cotado contra o histórico de compras (só números agregados), a partir do df_final do Mapa."""
+    vazio = {"itens_com_historico": 0, "itens_sem_historico": 0}
+    if df_final is None or len(df_final) == 0 or "Var. vs Médio (%)" not in df_final.columns:
+        return vazio
+    df = df_final.copy()
+    df["_med"] = pd.to_numeric(df["Var. vs Médio (%)"], errors="coerce")
+    df["_ult"] = pd.to_numeric(df["Var. vs Último (%)"], errors="coerce") if "Var. vs Último (%)" in df.columns else float("nan")
+    com = df[df["_med"].notna()]
+    out = {"itens_com_historico": int(len(com)), "itens_sem_historico": int(len(df) - len(com))}
+    if com.empty:
+        return out
+    ult = com["_ult"].dropna()
+    out.update({
+        "acima_da_media_historica_5pct_ou_mais": int((com["_med"] >= 5).sum()),
+        "dentro_de_5pct_da_media": int(((com["_med"] > -5) & (com["_med"] < 5)).sum()),
+        "abaixo_da_media_historica_5pct_ou_mais": int((com["_med"] <= -5).sum()),
+        "acima_do_ultimo_preco_pago": int((ult > 0).sum()),
+        "abaixo_do_ultimo_preco_pago": int((ult < 0).sum()),
+        "variacao_media_vs_media_historica_pct": round(float(com["_med"].mean()), 1),
+    })
+
+    def itens(sub):
+        return [{"item": str(r["Item"]), "descricao": str(r["Descrição"])[:60], "fornecedor": str(r["Fornecedor Cotado"]),
+                 "var_vs_media_pct": round(float(r["_med"]), 1)} for _, r in sub.iterrows()]
+    out["maiores_altas_vs_media"] = itens(com.sort_values("_med", ascending=False).head(5).query("_med > 0"))
+    out["maiores_quedas_vs_media"] = itens(com.sort_values("_med").head(3).query("_med < 0"))
+    return out
+
+
+def montar_payload(resumo, escolhas, por_valor, por_custo, p, fichas, contexto=None,
+                   cenarios=None, historico=None):
     """Dicionário com os números já calculados (só tipos simples) que vão para a IA."""
     fichas = fichas or {}
     fornecedores = []
@@ -109,6 +153,10 @@ def montar_payload(resumo, escolhas, por_valor, por_custo, p, fichas, contexto=N
         "itens_que_mais_mudam": itens,
         "cenario_menor_valor": {k: _arred(v) for k, v in por_valor.items()},
         "cenario_menor_custo_real": {k: _arred(v) for k, v in por_custo.items()},
+        "cenarios_de_sensibilidade": [
+            {k: (_arred(v) if not isinstance(v, (list, dict)) else v) for k, v in c.items()}
+            for c in (cenarios or [])],
+        "historico_de_precos": historico or {},
     }
 
 

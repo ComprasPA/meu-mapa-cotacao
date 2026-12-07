@@ -29,7 +29,7 @@ import custo_real
 from fornecedores_situacao import ICONES
 from ui_custo_real import secao_custo_real
 from ui_fornecedores import fichas_dos_fornecedores, secao_fornecedores
-from ui_ia import secao_ia
+from ui_ia import painel_ia
 from ui_tributos import secao_tributos
 
 # ==============================================================================
@@ -815,8 +815,12 @@ if not df_final.empty:
     else:
         st.success("Sem pontos de atenção: fornecedores aptos e todos os itens com histórico.")
 
-    tab_itens, tab_forn, tab_trib, tab_ia, tab_hist = st.tabs(
-        ["Itens", "Fornecedores e custo real", "Tributos CBS/IBS", "Análise por IA", "Histórico do item"])
+    # Diagnóstico da IA: o espaço fica reservado aqui (acima das abas) e é preenchido no fim do
+    # script, para a chamada à API (30 a 90 s) não atrasar o resto da tela.
+    painel_diagnostico = st.container()
+
+    tab_itens, tab_forn, tab_trib, tab_hist = st.tabs(
+        ["Itens", "Fornecedores e custo real", "Tributos CBS/IBS", "Histórico do item"])
 
     # ==========================================================================
     # Grade interativa (ordenação e filtro por coluna, ao estilo Excel)
@@ -994,10 +998,10 @@ if not df_final.empty:
         secao_custo_real(cotacoes_todas, fichas_forn)
     with tab_trib:
         secao_tributos(df_final)
-    with tab_ia:
-        secao_ia(cotacoes_todas, fichas_forn)
     with tab_hist:
         secao_historico()
+    with painel_diagnostico:
+        painel_ia(cotacoes_todas, fichas_forn, df_final)
 elif uploaded_cot is not None:
     st.warning("⚠️ Nenhum item válido encontrado no arquivo carregado.")
 

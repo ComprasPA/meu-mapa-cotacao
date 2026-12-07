@@ -1,15 +1,20 @@
-"""Botão "Analisar com IA" do Mapa de Cotação: leitura do custo real pela API da Anthropic.
+"""Diagnóstico da IA no topo do Mapa de Cotação: automático ao carregar a cotação.
 
-Os cálculos vêm de custo_real.py; a IA só interpreta (ver ia_analise.py). A chamada acontece
-apenas ao clicar no botão e o resultado fica na sessão até os dados mudarem.
+Os cálculos vêm de custo_real.py (inclusive os cenários favoráveis e desfavoráveis); a IA só
+interpreta (ver ia_analise.py). A chamada acontece sozinha quando entra uma cotação nova.
+Se o comprador mudar premissas ou o contexto depois, aparece o aviso e o botão "Atualizar
+análise" (nada de chamar a API a cada clique). O mesmo conteúdo, já calculado, é reaproveitado
+do cache por 24 h, então reabrir o mesmo arquivo não custa de novo.
 """
 import hashlib
 import json
 
+import pandas as pd
 import streamlit as st
 
 import custo_real as cr
 import ia_analise as ia
+from logica_cotacao import formatar_brl
 
 
 def _resultado_do_calculo(cotacoes, fichas):
@@ -22,62 +27,107 @@ def _resultado_do_calculo(cotacoes, fichas):
     return p, resumo, escolhas, por_valor, por_custo
 
 
-def secao_ia(cotacoes, fichas):
-    """`cotacoes`: todas as cotações; `fichas`: {fornecedor: ficha} ou {}."""
+def _brl(v):
+    return (formatar_brl(v) or "R$ 0,00")
+
+
+def tabela_cenarios(cenarios):
+    """Cenários de sensibilidade em tabela (números do Python, sem IA)."""
+    base = cenarios[0]["custo_real_rs"]
+    linhas = []
+    for c in cenarios:
+        dif = c["custo_real_rs"] - base
+        linhas.append({
+            "Cenário": c["nome"],
+            "O que muda": c["descricao"],
+            "Custo real do pedido": _brl(c["custo_real_rs"]),
+            "Diferença p/ base": "—" if abs(dif) < 0.005 else ("+ " if dif > 0 else "− ") + _brl(abs(dif)),
+            "Quem leva os itens": " · ".join(f"{f} ({n})" for f, n in c["itens_por_fornecedor"].items()),
+            "Itens que mudam de fornecedor": c["itens_que_mudam_vs_base"],
+        })
+    return pd.DataFrame(linhas)
+
+
+@st.cache_data(ttl=24 * 3600, max_entries=50, show_spinner=False)
+def _analisar_cacheado(payload_json, observacoes, modelo, _chave):
+    """Mesmos dados + mesmo contexto + mesmo modelo = mesma resposta, sem nova cobrança."""
+    return ia.analisar(json.loads(payload_json), observacoes, _chave, modelo)
+
+
+def _hash(obj):
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def painel_ia(cotacoes, fichas, df_final=None):
+    """Desenha o diagnóstico (chamar dentro de um container reservado no topo da página)."""
     if cotacoes is None or cotacoes.empty:
         return
-    st.markdown("---")
-    st.subheader("🤖 Análise por IA do custo real")
-    chave, modelo = ia.configuracao(st.secrets)
-    if not chave:
-        st.info("Para usar a análise por IA, cadastre a chave da API da Anthropic nos *secrets* do app "
-                "(`ANTHROPIC_API_KEY`; opcional `ANTHROPIC_MODEL`). No Streamlit Cloud: Settings → Secrets. "
-                "Localmente: `.streamlit/secrets.toml`. Não cole a chave no código nem em conversas.")
+    st.subheader("🤖 Diagnóstico da cotação")
+    try:
+        p, resumo, escolhas, por_valor, por_custo = _resultado_do_calculo(cotacoes, fichas)
+        cenarios = cr.cenarios_de_sensibilidade(cotacoes, fichas, p)
+    except Exception as e:
+        st.error(f"Não foi possível preparar o diagnóstico: {type(e).__name__}: {e}")
         return
 
-    st.caption("A IA lê os números já calculados acima e aponta premissas duvidosas (principalmente as da Zona Franca "
-               "de Manaus), monta um resumo e um checklist. Ela não recalcula totais e não escolhe o fornecedor. "
-               "O que ela diz sobre a ZFM é hipótese a validar com o time tributário. "
-               "Ao clicar, são enviados à Anthropic: nome, UF, regime e semáforo dos fornecedores e os valores "
-               "(nunca CNPJ, contato, e-mail ou telefone).")
+    st.markdown("**Cenários, do mais favorável ao mais prejudicial**")
+    st.dataframe(tabela_cenarios(cenarios), hide_index=True, width="stretch")
+    st.caption("Calculados pelo sistema com as premissas da aba Fornecedores e custo real. Os cenários de risco, de "
+               "crédito não aproveitado e da ZFM são hipóteses de simulação, a validar com o time tributário.")
+
+    chave, modelo = ia.configuracao(st.secrets)
+    if not chave:
+        st.info("A leitura da IA está desligada: falta a chave da API da Anthropic nos *secrets* do app "
+                "(`ANTHROPIC_API_KEY`; opcional `ANTHROPIC_MODEL`). No Streamlit Cloud: Settings → Secrets. "
+                "Não cole a chave no código nem em conversas.")
+        return
 
     fora = ia.uf_fora_do_am(fichas)
     if fora:
         st.warning("Fornecedores de fora do AM: " + "; ".join(fora[:6]) + (" …" if len(fora) > 6 else "")
                    + ". Se a remessa para a ZFM tiver IBS/CBS zerado, o crédito destacado deles seria zero, "
-                     "e a premissa padrão (26,5% de crédito) superestima o crédito. Peça ao tributário para confirmar.")
+                     "e a premissa padrão (26,5% de crédito) superestima o crédito. Veja o cenário da ZFM acima "
+                     "e peça ao tributário para confirmar.")
 
-    observacoes = st.text_area(
-        "Contexto para a IA (opcional)", key="ia_observacoes", height=80,
-        placeholder="Ex.: frete CIF, entrega em Manaus; os itens 3 e 7 são serviços; o fornecedor X é do Polo Industrial.")
+    with st.expander("Contexto para a IA (opcional)"):
+        observacoes = st.text_area(
+            "Contexto", key="ia_observacoes", height=80, label_visibility="collapsed",
+            placeholder="Ex.: frete CIF, entrega em Manaus; os itens 3 e 7 são serviços; o fornecedor X é do Polo Industrial.")
 
-    try:
-        p, resumo, escolhas, por_valor, por_custo = _resultado_do_calculo(cotacoes, fichas)
-    except Exception as e:
-        st.error(f"Não foi possível preparar os dados para a IA: {type(e).__name__}: {e}")
-        return
-    payload = ia.montar_payload(resumo, escolhas, por_valor, por_custo, p, fichas)
-    assinatura = hashlib.sha256(
-        json.dumps([payload, observacoes, modelo], sort_keys=True, default=str).encode()).hexdigest()
+    payload = ia.montar_payload(resumo, escolhas, por_valor, por_custo, p, fichas,
+                                cenarios=cenarios, historico=ia.resumo_historico(df_final))
+    payload_json = json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str)
+    assinatura = _hash([payload_json, observacoes, modelo])
+    # "arquivo": o que identifica a cotação em si (não as premissas); muda = análise automática nova
+    arquivo = _hash([cotacoes.astype(str).to_dict("records"),
+                     {k: [v.get("Regime"), v.get("Semáforo"), v.get("UF")] for k, v in (fichas or {}).items()}])
 
-    if st.button("🤖 Analisar com IA", key="ia_botao"):
+    estado = st.session_state.get("ia_resultado")
+    clicou = st.session_state.get("ia_botao", False)
+    if clicou or estado is None or estado.get("arquivo") != arquivo:
         try:
-            with st.spinner(f"Consultando {modelo}… pode levar alguns minutos."):
-                st.session_state["ia_resultado"] = {
-                    "assinatura": assinatura,
-                    **ia.analisar(payload, observacoes, chave, modelo)}
+            with st.spinner("A IA está lendo todos os cenários desta cotação… costuma levar de 30 a 90 segundos. "
+                            "As demais informações já estão abaixo."):
+                r = _analisar_cacheado(payload_json, observacoes, modelo, chave)
+            estado = {"arquivo": arquivo, "assinatura": assinatura, **r}
         except ia.ErroIA as e:
-            st.session_state.pop("ia_resultado", None)
-            st.error(str(e))
+            estado = {"arquivo": arquivo, "assinatura": assinatura, "erro": str(e)}
         except Exception as e:
-            st.session_state.pop("ia_resultado", None)
-            st.error(f"Erro inesperado ao consultar a IA: {type(e).__name__}: {e}")
+            estado = {"arquivo": arquivo, "assinatura": assinatura,
+                      "erro": f"Erro inesperado ao consultar a IA: {type(e).__name__}: {e}"}
+        st.session_state["ia_resultado"] = estado
 
-    resultado = st.session_state.get("ia_resultado")
-    if resultado:
-        if resultado["assinatura"] != assinatura:
-            st.warning("Os dados ou as premissas mudaram desde esta análise. Clique em “Analisar com IA” para atualizar.")
-        # "$" duplo vira fórmula LaTeX no Streamlit e estraga os valores em R$
-        st.markdown(resultado["texto"].replace("\\$", "$").replace("$", "\\$"))
-        st.caption(f"Modelo: {resultado['modelo']} · {resultado['tokens_entrada']:,} tokens de entrada, "
-                   f"{resultado['tokens_saida']:,} de saída. Análise de apoio, não substitui o parecer tributário.")
+    if estado.get("erro"):
+        st.error(estado["erro"])
+    else:
+        if estado["assinatura"] != assinatura:
+            st.warning("As premissas, o contexto ou os dados mudaram desde esta leitura da IA. "
+                       "Clique em “Atualizar análise” para refazê-la.")
+        with st.container(border=True):
+            # "$" duplo vira fórmula LaTeX no Streamlit e estraga os valores em R$
+            st.markdown(estado["texto"].replace("\\$", "$").replace("$", "\\$"))
+        st.caption(f"Modelo: {estado['modelo']} · {estado['tokens_entrada']:,} tokens de entrada, "
+                   f"{estado['tokens_saida']:,} de saída. Análise de apoio, não substitui o parecer tributário. "
+                   "Foram enviados à Anthropic só nome, UF, regime e semáforo dos fornecedores e os valores "
+                   "(nunca CNPJ, contato, e-mail ou telefone).")
+    st.button("🔄 Atualizar análise" if not estado.get("erro") else "🔄 Tentar de novo", key="ia_botao")

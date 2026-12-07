@@ -19,7 +19,7 @@ do regime do fornecedor. Modelo (mesmo do exemplo da área de compras):
 As alíquotas e percentuais são PREMISSAS DE SIMULAÇÃO, não valores oficiais.
 """
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import pandas as pd
 
@@ -34,6 +34,9 @@ class Premissas:
     risco_perda: dict = field(default_factory=lambda: {
         "Verde": 0.0, "Amarelo": 5.0, "Sem dados": 10.0, "Vermelho": 100.0})  # % do crédito perdido
     custo_correcao: dict = field(default_factory=dict)  # {fornecedor: R$}
+    # Só para os cenários de sensibilidade (a tela não expõe): ver cenarios_de_sensibilidade
+    sem_credito: bool = False             # o comprador não consegue aproveitar nenhum crédito
+    credito_zero_fora_am: bool = False    # hipótese ZFM: regular de fora do AM destaca IBS/CBS zero
 
 
 def _sem_acento(txt):
@@ -82,6 +85,11 @@ def calcular_linhas(cotacoes, fichas, p: Premissas):
         semaforo = ficha.get("Semáforo", "Sem dados")
         nota = float(row["Valor Cotado (R$)"]) * float(row["Qtd"])
         destacado, credito = credito_da_nota(nota, regime, p)
+        uf = str(ficha.get("UF") or "")
+        if p.credito_zero_fora_am and uf and uf != "AM" and regime in (REGULAR, DESCONHECIDO):
+            destacado, credito = 0.0, 0.0
+        if p.sem_credito:
+            credito = 0.0
         risco = p.risco_perda.get(semaforo, p.risco_perda.get("Sem dados", 0.0))
         perda = credito * risco / 100
         linhas.append({
@@ -157,6 +165,58 @@ def cenarios(escolhas, p: Premissas):
                 "Fornecedores": len(usados), "Correção (R$)": correcao}
     return (total("Menor valor", "Nota (menor valor)", "Custo real (menor valor)"),
             total("Menor custo real", "Nota (menor custo)", "Custo real (menor custo)"))
+
+
+def _cenario(nome, descricao, cotacoes, fichas, p):
+    linhas = calcular_linhas(cotacoes, fichas, p)
+    resumo = resumo_por_fornecedor(linhas, p)
+    escolhas = escolha_por_item(linhas)
+    _, por_custo = cenarios(escolhas, p)
+    _, pelo_custo, _ = ranking_fornecedores(resumo)
+    custo = resumo.set_index("Fornecedor")["Custo real (R$)"]
+    return {
+        "nome": nome, "descricao": descricao,
+        "nota_rs": float(por_custo["Nota (R$)"]), "custo_real_rs": float(por_custo["Custo real (R$)"]),
+        "itens_por_fornecedor": {k: int(v) for k, v in escolhas["Menor custo real"].value_counts().items()},
+        "itens_que_mudam_vs_menor_valor": int(escolhas["Muda o fornecedor"].sum()),
+        "ranking_cobertura_completa": [{"fornecedor": f, "custo_real_rs": float(custo[f])} for f in pelo_custo],
+        "_vencedores": dict(zip(escolhas["Código"].astype(str), escolhas["Menor custo real"])),
+    }
+
+
+def cenarios_de_sensibilidade(cotacoes, fichas, p: Premissas):
+    """O pedido fechado pelo menor custo real sob premissas alternativas (favoráveis e desfavoráveis).
+
+    O primeiro é sempre a base (premissas da tela). Cada cenário traz o custo real do pedido, quantos
+    itens cada fornecedor leva, o ranking de quem cotou tudo e `itens_que_mudam_vs_base`
+    (itens cujo vencedor é outro que não o da base). O cenário da ZFM só entra se algum fornecedor for de
+    fora do AM; é hipótese a validar com o tributário, não regra confirmada.
+    """
+    fichas = fichas or {}
+    risco = dict(p.risco_perda)
+    ufs_fora = any(f.get("UF") and f["UF"] != "AM" for f in fichas.values())
+    definicoes = [
+        ("Base", "Premissas da tela", replace(p, risco_perda=risco)),
+        ("Sem risco fiscal", "Favorável: todos os fornecedores mantêm o crédito (nenhuma perda esperada)",
+         replace(p, risco_perda={k: 0.0 for k in risco})),
+        ("Risco fiscal maior", "Desfavorável: chance de perder o crédito sobe para 25% (amarelo) e 50% (não avaliado)",
+         replace(p, risco_perda={**risco, "Amarelo": max(risco.get("Amarelo", 0.0), 25.0),
+                                 "Sem dados": max(risco.get("Sem dados", 0.0), 50.0)})),
+        ("Crédito não aproveitado", "Desfavorável: o comprador não vende, então o crédito pode não virar redução de "
+                                    "custo (sem ressarcimento ou compensação); custo real = valor da nota",
+         replace(p, risco_perda=risco, sem_credito=True)),
+    ]
+    if ufs_fora:
+        definicoes.append((
+            "ZFM: de fora do AM sem crédito", "Hipótese a validar: fornecedor regular de fora do AM destaca "
+            "IBS/CBS zero na remessa para a ZFM, então não gera crédito",
+            replace(p, risco_perda=risco, credito_zero_fora_am=True)))
+    resultado = [_cenario(n, d, cotacoes, fichas, q) for n, d, q in definicoes]
+    base = resultado[0]["_vencedores"]
+    for c in resultado:
+        c["itens_que_mudam_vs_base"] = sum(1 for k, v in c["_vencedores"].items() if base.get(k) != v)
+        del c["_vencedores"]
+    return resultado
 
 
 def premissas_do_estado(estado, fornecedores=()):

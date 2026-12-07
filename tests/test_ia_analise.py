@@ -173,3 +173,90 @@ def test_analisar_traduz_erros_da_api():
 def test_prompt_nao_trata_a_zfm_como_certeza():
     assert "HIPÓTESES A VALIDAR" in ia.SYSTEM_PROMPT
     assert "não vende" in ia.SYSTEM_PROMPT and "Suframa" in ia.SYSTEM_PROMPT
+
+
+# --- diagnóstico automático: cenários e histórico ---------------------------------------
+
+def _cotacoes_tres():
+    # item 1: A (regular, SP) mais barato na nota; B (regular, AM) um pouco mais caro
+    return pd.DataFrame([
+        {"Item": "1", "Código": "P1", "Descrição": "Notebook", "Qtd": 1.0, "Fornecedor Cotado": "A", "Valor Cotado (R$)": 1000.0},
+        {"Item": "1", "Código": "P1", "Descrição": "Notebook", "Qtd": 1.0, "Fornecedor Cotado": "B", "Valor Cotado (R$)": 1050.0},
+    ])
+
+
+def _fichas_uf():
+    return {"A": {"Regime": "Lucro Real", "Semáforo": "Verde", "UF": "SP"},
+            "B": {"Regime": "Lucro Real", "Semáforo": "Verde", "UF": "AM"}}
+
+
+def test_cenarios_comecam_pela_base_e_trazem_os_favoraveis_e_desfavoraveis():
+    cen = cr.cenarios_de_sensibilidade(_cotacoes_tres(), _fichas_uf(), cr.Premissas())
+    nomes = [c["nome"] for c in cen]
+    assert nomes[0] == "Base"
+    assert {"Sem risco fiscal", "Risco fiscal maior", "Crédito não aproveitado",
+            "ZFM: de fora do AM sem crédito"} <= set(nomes)
+    base = cen[0]
+    assert base["itens_que_mudam_vs_base"] == 0 and base["ranking_cobertura_completa"][0]["fornecedor"] == "A"
+
+
+def test_cenario_sem_credito_iguala_custo_real_a_nota():
+    cen = {c["nome"]: c for c in cr.cenarios_de_sensibilidade(_cotacoes_tres(), _fichas_uf(), cr.Premissas())}
+    assert cen["Crédito não aproveitado"]["custo_real_rs"] == pytest.approx(1000.0)
+
+
+def test_cenario_zfm_zera_credito_de_fora_do_am_e_inverte_o_vencedor():
+    cen = {c["nome"]: c for c in cr.cenarios_de_sensibilidade(_cotacoes_tres(), _fichas_uf(), cr.Premissas())}
+    zfm = cen["ZFM: de fora do AM sem crédito"]
+    # A (SP) perde o crédito: 1000 > B (AM) 1050 - crédito de 26,5% por fora (~219,96)
+    assert zfm["itens_por_fornecedor"] == {"B": 1}
+    assert zfm["itens_que_mudam_vs_base"] == 1
+
+
+def test_cenario_zfm_so_aparece_com_fornecedor_de_fora_do_am():
+    todas_am = {"A": {"Regime": "Lucro Real", "Semáforo": "Verde", "UF": "AM"},
+                "B": {"Regime": "Lucro Real", "Semáforo": "Verde", "UF": "AM"}}
+    nomes = [c["nome"] for c in cr.cenarios_de_sensibilidade(_cotacoes_tres(), todas_am, cr.Premissas())]
+    assert not any(n.startswith("ZFM") for n in nomes)
+    assert [c["nome"] for c in cr.cenarios_de_sensibilidade(_cotacoes_tres(), {}, cr.Premissas())][0] == "Base"
+
+
+def test_cenarios_nao_alteram_as_premissas_da_tela():
+    p = cr.Premissas()
+    cr.cenarios_de_sensibilidade(_cotacoes_tres(), _fichas_uf(), p)
+    assert p.risco_perda["Amarelo"] == 5.0 and not p.sem_credito and not p.credito_zero_fora_am
+
+
+def test_payload_leva_cenarios_e_historico_e_serializa():
+    p, resumo, escolhas, por_valor, por_custo = _calculo()
+    cen = cr.cenarios_de_sensibilidade(_cotacoes(), _fichas(), p)
+    hist = ia.resumo_historico(pd.DataFrame([
+        {"Item": "1", "Descrição": "Serviço", "Fornecedor Cotado": "A", "Var. vs Médio (%)": 12.0, "Var. vs Último (%)": 8.0},
+        {"Item": "2", "Descrição": "Outro", "Fornecedor Cotado": "B", "Var. vs Médio (%)": "", "Var. vs Último (%)": ""},
+        {"Item": "3", "Descrição": "Barato", "Fornecedor Cotado": "B", "Var. vs Médio (%)": -9.0, "Var. vs Último (%)": -2.0},
+    ]))
+    pl = ia.montar_payload(resumo, escolhas, por_valor, por_custo, p, _fichas(), cenarios=cen, historico=hist)
+    json.dumps(pl, ensure_ascii=False)
+    assert pl["cenarios_de_sensibilidade"][0]["nome"] == "Base"
+    h = pl["historico_de_precos"]
+    assert h["itens_com_historico"] == 2 and h["itens_sem_historico"] == 1
+    assert h["acima_da_media_historica_5pct_ou_mais"] == 1 and h["abaixo_da_media_historica_5pct_ou_mais"] == 1
+    assert h["maiores_altas_vs_media"][0]["item"] == "1" and h["maiores_quedas_vs_media"][0]["item"] == "3"
+
+
+def test_resumo_historico_sem_dados():
+    assert ia.resumo_historico(None) == {"itens_com_historico": 0, "itens_sem_historico": 0}
+    assert ia.resumo_historico(pd.DataFrame([{"Item": "1"}]))["itens_com_historico"] == 0
+
+
+def test_payload_do_diagnostico_continua_sem_dados_pessoais():
+    p, resumo, escolhas, por_valor, por_custo = _calculo()
+    cen = cr.cenarios_de_sensibilidade(_cotacoes(), _fichas(), p)
+    texto = ia.montar_mensagem(ia.montar_payload(resumo, escolhas, por_valor, por_custo, p, _fichas(), cenarios=cen))
+    for proibido in ("11.222.333", "a@a.com", "99999-0000"):
+        assert proibido not in texto
+
+
+def test_prompt_pede_favoravel_e_desfavoravel_por_fornecedor_e_nao_repete_tabela():
+    assert "✅ Favorável" in ia.SYSTEM_PROMPT and "⚠️ Desfavorável" in ia.SYSTEM_PROMPT
+    assert "NÃO repita a tabela" in ia.SYSTEM_PROMPT and "decisão de compra é sempre do comprador" in ia.SYSTEM_PROMPT
