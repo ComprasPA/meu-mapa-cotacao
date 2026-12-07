@@ -50,7 +50,10 @@ alíquota zero de IBS/CBS (com exceções), o que faria o crédito destacado ser
 do produto e da cadeia); (c) serviços, importação e compra dentro do AM seguem regras diferentes. Trate (a), (b) e \
 (c) como HIPÓTESES A VALIDAR, nunca como certeza, e não cite número de artigo como fato, a não ser o art. 47 da \
 LC 214/2025 (crédito condicionado à extinção do débito na operação anterior).
-4. Simples Nacional: o crédito fica limitado ao que o DAS recolheu; seja cauteloso.
+4. Simples Nacional: SEMPRE diga se o fornecedor é Simples puro (IBS/CBS dentro do DAS, crédito limitado ao que o DAS \
+recolheu; seja cauteloso) ou Simples híbrido (optou pelo regime regular do IBS/CBS, destaca na nota e gera crédito \
+cheio como o regular). Se o regime vier como "Simples (puro/híbrido não informado)", diga isso e que o sistema \
+calculou como puro; peça para confirmar qual é, pois um híbrido geraria bem mais crédito.
 5. Não dê parecer jurídico. Termine indicando o que o time tributário precisa validar.
 6. Os "cenarios_de_sensibilidade" já foram calculados pelo sistema (o primeiro é a base). Eles mostram o pedido \
 fechado pelo menor custo real sob premissas favoráveis e desfavoráveis. A tela já exibe a tabela deles ao comprador: \
@@ -146,7 +149,7 @@ def montar_payload(resumo, escolhas, por_valor, por_custo, p, fichas, contexto=N
         "comprador": dict(contexto or CONTEXTO_COMPRADOR),
         "premissas": {
             "aliquota_ibs_cbs_pct": p.aliquota_total,
-            "credito_simples_pct_da_nota": p.credito_simples_pct,
+            "credito_simples_puro_pct_da_nota": p.credito_simples_pct,
             "credito_mei_pct_da_nota": p.credito_mei_pct,
             "chance_perda_credito_por_semaforo_pct": dict(p.risco_perda),
             "custo_correcao_por_fornecedor_rs": {k: v for k, v in p.custo_correcao.items() if v},

@@ -8,8 +8,11 @@ do regime do fornecedor. Modelo (mesmo do exemplo da área de compras):
 
 - Fornecedor do regime regular: crédito = IBS/CBS destacado = nota x alíq / (1 + alíq)
   (o imposto vai "por fora" do preço; o valor cotado é o total da nota).
-- Fornecedor do Simples Nacional (IBS/CBS dentro do DAS): o comprador só se credita do que o DAS
-  recolheu, um percentual do valor da nota (LC 214/2025, art. 47). Premissa editável.
+- Fornecedor do Simples Nacional PURO (IBS/CBS dentro do DAS): o comprador só se credita do que o DAS
+  recolheu, um percentual do valor da nota (LC 214/2025, art. 47). Premissa editável. Sem a
+  informação de puro/híbrido no cadastro, o fornecedor do Simples é tratado como puro.
+- Fornecedor do Simples HÍBRIDO (optou pelo regime regular do IBS/CBS): destaca o imposto na nota
+  e gera crédito cheio, como o regime regular.
 - MEI e pessoa física: sem crédito (premissa editável para o MEI).
 - Perda esperada = chance de perder o crédito x crédito. O crédito depende de o imposto da
   operação anterior ter sido extinto (pago/split payment) e de a nota sair correta; a chance vem
@@ -23,7 +26,14 @@ from dataclasses import dataclass, field, replace
 
 import pandas as pd
 
-REGULAR, SIMPLES, MEI, PESSOA_FISICA, DESCONHECIDO = "Regular", "Simples", "MEI", "Pessoa física", "Desconhecido"
+REGULAR, MEI, PESSOA_FISICA, DESCONHECIDO = "Regular", "MEI", "Pessoa física", "Desconhecido"
+# Simples Nacional: o rótulo SEMPRE diz se é puro ou híbrido.
+#   puro    = IBS/CBS recolhido dentro do DAS (crédito do comprador limitado ao que o DAS recolheu);
+#   híbrido = optou pelo regime regular do IBS/CBS (destaca na nota, crédito cheio como o regular).
+# O cadastro costuma trazer só "Simples Nacional": aí não dá para saber, e o cálculo segue como puro.
+SIMPLES_PURO, SIMPLES_HIBRIDO = "Simples puro", "Simples híbrido"
+SIMPLES = "Simples (puro/híbrido não informado)"
+SIMPLES_VIA_DAS = (SIMPLES, SIMPLES_PURO)   # regimes do Simples cujo crédito vem do DAS
 
 
 @dataclass
@@ -50,6 +60,12 @@ def classificar_regime(texto):
         return DESCONHECIDO
     if "pessoa fisica" in t:
         return PESSOA_FISICA
+    if "simples" in t and "nao optante" not in t:
+        # "Simples híbrido" ou "Simples ... regime regular do IBS/CBS": checar antes do "regular" abaixo
+        if "hibrid" in t or "regime regular" in t:
+            return SIMPLES_HIBRIDO
+        if "puro" in t:
+            return SIMPLES_PURO
     if "nao optante" in t or "lucro" in t or "regular" in t:
         return REGULAR
     if t.startswith("mei") or " mei" in t:
@@ -60,11 +76,14 @@ def classificar_regime(texto):
 
 
 def credito_da_nota(nota, regime, p: Premissas):
-    """(IBS/CBS destacado na nota, crédito aproveitável antes do risco). Regime desconhecido = regular."""
-    if regime in (REGULAR, DESCONHECIDO):
+    """(IBS/CBS destacado na nota, crédito aproveitável antes do risco). Regime desconhecido = regular.
+
+    Simples híbrido destaca o IBS/CBS na nota e gera crédito cheio, como o regular; o Simples puro
+    (ou sem informação de puro/híbrido) só gera o percentual recolhido no DAS."""
+    if regime in (REGULAR, DESCONHECIDO, SIMPLES_HIBRIDO):
         destacado = nota * p.aliquota_total / (100 + p.aliquota_total)
         return destacado, destacado
-    if regime == SIMPLES:
+    if regime in SIMPLES_VIA_DAS:
         return 0.0, nota * p.credito_simples_pct / 100
     if regime == MEI:
         return 0.0, nota * p.credito_mei_pct / 100
@@ -86,7 +105,7 @@ def calcular_linhas(cotacoes, fichas, p: Premissas):
         nota = float(row["Valor Cotado (R$)"]) * float(row["Qtd"])
         destacado, credito = credito_da_nota(nota, regime, p)
         uf = str(ficha.get("UF") or "")
-        if p.credito_zero_fora_am and uf and uf != "AM" and regime in (REGULAR, DESCONHECIDO):
+        if p.credito_zero_fora_am and uf and uf != "AM" and regime in (REGULAR, DESCONHECIDO, SIMPLES_HIBRIDO):
             destacado, credito = 0.0, 0.0
         if p.sem_credito:
             credito = 0.0

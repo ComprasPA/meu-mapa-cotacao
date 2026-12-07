@@ -7,6 +7,7 @@ funcionando sem o semáforo.
 import pandas as pd
 import streamlit as st
 
+import custo_real as cr
 import fornecedores_situacao as fs
 
 
@@ -45,7 +46,7 @@ def secao_fornecedores(fichas, erro=""):
     if not fichas:
         st.caption(f"Dados dos fornecedores indisponíveis no momento ({erro}).")
         return
-    st.caption("🟢 Apto para compra · 🟡 Apto com ressalva (regularidade a confirmar, MEI ou Simples) · "
+    st.caption("🟢 Apto para compra · 🟡 Apto com ressalva (regularidade a confirmar, MEI ou Simples, puro ou híbrido) · "
                "🔴 Não apto (cadastro irregular ou pendência fiscal) · ⚪ Não avaliado (fora do cadastro ou "
                "sem consulta fiscal). Fonte: abas CadastroFornecedores e SituacaoFiscal.")
     tabela = fs.tabela_fichas(list(fichas.values()))
@@ -59,6 +60,9 @@ def secao_fornecedores(fichas, erro=""):
                  + "; ".join(f"{r['Fornecedor']} ({r['Motivo']})" for _, r in vermelhos.iterrows()))
     ordem = {"Vermelho": 0, "Sem dados": 1, "Amarelo": 2, "Verde": 3}
     tabela = tabela.sort_values("Semáforo", key=lambda s: s.map(ordem), kind="stable")
+    # Simples sempre com "puro" ou "híbrido" (ou a nota de que o cadastro não informa qual)
+    tabela["Regime"] = [r if (c := cr.classificar_regime(r)) not in (cr.SIMPLES, cr.SIMPLES_PURO, cr.SIMPLES_HIBRIDO)
+                        else c for r in tabela["Regime"]]
     st.dataframe(
         tabela[["", "Leitura", "Fornecedor", "CNPJ", "Situação cadastral", "Regime", "CND", "Protestos",
                 "Motivo", "Consultado em", "Contato", "Vendedor", "E-mail"]],

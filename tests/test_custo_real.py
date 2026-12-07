@@ -70,6 +70,23 @@ def test_classificar_regime():
     assert cr.classificar_regime("") == cr.DESCONHECIDO
 
 
+def test_simples_sempre_diz_se_e_puro_ou_hibrido():
+    assert cr.classificar_regime("Simples Nacional") == cr.SIMPLES
+    assert "puro/híbrido não informado" in cr.SIMPLES
+    assert cr.classificar_regime("Simples Nacional puro") == cr.SIMPLES_PURO
+    assert cr.classificar_regime("Simples Nacional híbrido") == cr.SIMPLES_HIBRIDO
+    assert cr.classificar_regime("Simples Nacional - opção pelo regime regular do IBS/CBS") == cr.SIMPLES_HIBRIDO
+    assert cr.classificar_regime("Não optante pelo Simples (regime regular)") == cr.REGULAR
+
+
+def test_credito_do_simples_puro_e_do_hibrido():
+    p = cr.Premissas()
+    cheio = 1000 * 26.5 / 126.5
+    assert cr.credito_da_nota(1000, cr.SIMPLES_PURO, p) == (0.0, pytest.approx(60.0))
+    assert cr.credito_da_nota(1000, cr.SIMPLES, p) == (0.0, pytest.approx(60.0))  # sem informação: puro
+    assert cr.credito_da_nota(1000, cr.SIMPLES_HIBRIDO, p) == (pytest.approx(cheio), pytest.approx(cheio))
+
+
 def test_mei_e_pessoa_fisica_nao_geram_credito():
     p = cr.Premissas()
     assert cr.credito_da_nota(1000, cr.MEI, p) == (0.0, 0.0)

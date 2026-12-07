@@ -24,9 +24,12 @@ def _premissas(fornecedores):
         p = cr.Premissas(
             aliquota_total=c1.number_input("IBS + CBS sobre o preço (%)", 0.0, 60.0, 26.5, 0.5, key="cr_aliq",
                                            help="Alíquota de referência usada no exemplo; o imposto vai por fora do preço."),
-            credito_simples_pct=c2.number_input("Crédito do Simples (% do valor da nota)", 0.0, 30.0, 6.0, 0.5,
+            credito_simples_pct=c2.number_input("Crédito do Simples puro (% do valor da nota)", 0.0, 30.0, 6.0, 0.5,
                                                 key="cr_simples",
-                                                help="O comprador só se credita do IBS/CBS recolhido no DAS."),
+                                                help="Simples puro: o comprador só se credita do IBS/CBS recolhido no DAS. "
+                                                     "Simples híbrido (optou pelo regime regular do IBS/CBS) gera crédito "
+                                                     "cheio, como o regular. Sem a informação de puro/híbrido no cadastro, "
+                                                     "vale este percentual."),
             credito_mei_pct=c3.number_input("Crédito do MEI (% do valor da nota)", 0.0, 30.0, 0.0, 0.5, key="cr_mei"),
         )
         st.markdown("**Chance de perder o crédito, por semáforo do fornecedor (% do crédito)**")
@@ -138,9 +141,12 @@ def secao_custo_real(cotacoes, fichas):
             "- Crédito do comprador no regime regular = IBS/CBS destacado na nota, **desde que o imposto da "
             "operação anterior tenha sido extinto** (pagamento ou split payment) — "
             "[LC 214/2025, art. 47](https://www2.camara.leg.br/legin/fed/leicom/2025/leicomplementar-214-16-janeiro-2025-796905-publicacaooriginal-174141-pl.html).\n"
-            "- Fornecedor do Simples que recolhe IBS/CBS no DAS: o crédito fica limitado ao valor recolhido "
+            "- **Simples puro** (recolhe o IBS/CBS no DAS): o crédito fica limitado ao valor recolhido "
             "([Fenacon](https://fenacon.org.br/reforma-tributaria/simples-nacional-e-ibs-cbs-impactos-para-fornecedor-e-cliente/)). "
-            "Se ele optar pelo regime regular do IBS/CBS, o crédito passa a ser o do valor destacado.\n"
+            "**Simples híbrido** (optou pelo regime regular do IBS/CBS): o crédito passa a ser o do valor destacado. "
+            "Quando o cadastro traz só \"Simples Nacional\", não dá para saber qual dos dois é: o app trata como "
+            "puro e avisa no rótulo. Para marcar, grave \"Simples híbrido\" ou \"Simples puro\" em REGIME_TRIBUTARIO "
+            "do cadastro.\n"
             "- Fornecedor com pendência no recolhimento ou nota fiscal incorreta pode custar o crédito: por isso o "
             "semáforo entra como chance de perda "
             "([Vectigalia](https://vectigalia.com.br/credito-condicionado-pagamento-fornecedor-ibs-cbs/)).\n"
