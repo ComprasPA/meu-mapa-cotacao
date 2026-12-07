@@ -92,6 +92,16 @@ def _analisar_cacheado(payload_json, observacoes, modelo, _chave):
     return ia.analisar(json.loads(payload_json), observacoes, _chave, modelo)
 
 
+@st.dialog("🤖 Diagnóstico da IA", width="large")
+def _janela_ia(texto):
+    """Leitura da IA numa janela modal centralizada (o container com chave libera esta janela no CSS do app)."""
+    with st.container(key="dialogo_ia"):
+        # "$" duplo vira fórmula LaTeX no Streamlit e estraga os valores em R$;
+        # títulos "##" ficam grandes demais dentro da janela, então viram "####".
+        texto = texto.replace("\\$", "$").replace("$", "\\$")
+        st.markdown(re.sub(r"(?m)^##\s+", "#### ", texto))
+
+
 def _hash(obj):
     return hashlib.sha256(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()
 
@@ -175,14 +185,10 @@ def painel_ia(cotacoes, fichas, df_final=None, cores=None):
         if estado["assinatura"] != assinatura:
             st.warning("As premissas, o contexto ou os dados mudaram desde esta leitura da IA. "
                        "Clique em “Atualizar análise” para refazê-la.")
-        # Botão ao lado do título; a leitura abre em popup (fechada por padrão: o texto é longo).
-        with slot_ia.container(), st.popover("🤖 Diagnóstico da IA"):
-            # a janela se ajusta ao conteúdo; esta linha invisível a deixa larga o bastante para ler
-            st.markdown('<div style="width:min(900px, 80vw); height:0"></div>', unsafe_allow_html=True)
-            # "$" duplo vira fórmula LaTeX no Streamlit e estraga os valores em R$;
-            # títulos "##" ficam grandes demais dentro da janela, então viram "####".
-            texto = estado["texto"].replace("\\$", "$").replace("$", "\\$")
-            st.markdown(re.sub(r"(?m)^##\s+", "#### ", texto))
+        # Botão ao lado do título; a leitura abre numa janela no centro da tela (fechada por padrão: o texto é longo).
+        with slot_ia.container():
+            if st.button("🤖 Diagnóstico da IA", key="ia_abrir"):
+                _janela_ia(estado["texto"])
         st.caption(f"Modelo: {estado['modelo']} · {estado['tokens_entrada']:,} tokens de entrada, "
                    f"{estado['tokens_saida']:,} de saída. Análise de apoio, não substitui o parecer tributário. "
                    "Foram enviados à Anthropic só nome, UF, regime e semáforo dos fornecedores e os valores "

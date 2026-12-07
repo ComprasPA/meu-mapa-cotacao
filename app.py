@@ -130,11 +130,25 @@ def gerar_css(tema: str) -> str:
     header {{ visibility: hidden !important; }}
     #MainMenu {{ visibility: hidden !important; }}
     footer {{ visibility: hidden !important; }}
-    /* Esconde os diálogos modais do Streamlit. Não filtrar por role="dialog": os popovers
-       (Carregar, Leitura da IA) também usam esse role e sumiriam. */
-    div[data-baseweb="modal"], div.stDialog {{
+    /* Esconde os diálogos modais nativos do Streamlit (ex.: Clear Caches), menos a janela do
+       Diagnóstico da IA (contém o container "dialogo_ia"). Não filtrar por role="dialog": os
+       popovers também usam esse role e sumiriam. */
+    div[data-baseweb="modal"]:not(:has(.st-key-dialogo_ia)), div.stDialog:not(:has(.st-key-dialogo_ia)) {{
         display: none !important;
     }}
+    /* a janela do diagnóstico: no centro da tela, largura de leitura, rolagem interna e cores do app
+       (o tema do Streamlit segue o do sistema) */
+    div:has(> [role="dialog"] .st-key-dialogo_ia) {{
+        width: min(900px, 92vw) !important; max-width: none !important;
+        max-height: 85vh !important; overflow-y: auto !important;
+        background-color: {t['expander_bg']} !important; color: {t['body_text']} !important;
+        border: 1px solid {t['expander_border']} !important; border-radius: 12px !important;
+    }}
+    [role="dialog"]:has(.st-key-dialogo_ia) {{
+        width: 100% !important; max-width: none !important; background-color: transparent !important;
+        color: {t['body_text']} !important;
+    }}
+    [role="dialog"]:has(.st-key-dialogo_ia) :is(h1, h2, h3, h4, button) {{ color: {t['text']} !important; }}
     /* Popovers (Carregar, Leitura da IA): sem isto o botão e a janela seguem o tema do sistema
        operacional e ficam pretos no tema claro (ou brancos no escuro). */
     div[data-testid="stPopoverBody"] {{
