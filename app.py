@@ -10,7 +10,7 @@ from bs4 import BeautifulSoup
 import datetime
 import time
 import plotly.express as px
-from st_aggrid import AgGrid, GridOptionsBuilder, JsCode
+from st_aggrid import AgGrid, GridOptionsBuilder, JsCode, StAggridTheme
 import gspread
 from google.oauth2.service_account import Credentials
 
@@ -894,7 +894,23 @@ if not df_final.empty:
     """)
 
     t_grid = TEMAS.get(st.session_state['tema'], TEMAS['Claro'])
-    tema_aggrid = 'dark' if st.session_state['tema'] == 'Escuro' else 'light'
+    # O AgGrid só aceita 'streamlit', 'alpine', 'balham' ou 'material' como nome de tema: 'dark' era
+    # ignorado e a grade ficava clara no tema escuro. No escuro, tema personalizado com a paleta do app.
+    if st.session_state['tema'] == 'Escuro':
+        tema_aggrid = StAggridTheme(base="alpine").withParams(
+            browserColorScheme="dark",
+            backgroundColor=t_grid['row_bg'],
+            oddRowBackgroundColor=t_grid['expander_header_bg'],
+            foregroundColor=t_grid['td_text'],
+            headerBackgroundColor=t_grid['th_bg'],
+            headerTextColor=t_grid['th_text'],
+            borderColor=t_grid['td_border'],
+            chromeBackgroundColor=t_grid['th_bg'],
+            rowHoverColor=t_grid['expander_border'],
+            accentColor=t_grid['footer_border'],
+        )
+    else:
+        tema_aggrid = 'alpine'
 
     ver_todas_colunas = tab_itens.toggle(
         "Ver todas as colunas (mínimo, máximo, médio, última compra)", key="ver_todas_colunas")
