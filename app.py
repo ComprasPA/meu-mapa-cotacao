@@ -832,6 +832,20 @@ if not df_final.empty:
         .sort_values('Valor Total', ascending=False)
     )
 
+    # Crédito de IBS/CBS aproveitável de cada fornecedor nos itens que ele leva no pedido (mesmas
+    # premissas do custo real); sem a ficha do fornecedor o crédito não é estimável e fica zerado.
+    resumo_fornecedores['Crédito'] = 0.0
+    try:
+        _prem_pedido = custo_real.premissas_do_estado(st.session_state, list(resumo_fornecedores.index))
+        _linhas_pedido = custo_real.calcular_linhas(
+            df_pedido[['Item', 'Código', 'Descrição', 'Qtd', 'Valor Cotado (R$)', 'Fornecedor Cotado']],
+            fichas_forn, _prem_pedido)
+        resumo_fornecedores['Crédito'] = (
+            _linhas_pedido.groupby('Fornecedor')['Crédito aproveitável (R$)'].sum()
+            .reindex(resumo_fornecedores.index).fillna(0.0))
+    except Exception:
+        pass
+
     # Economia ao escolher pelo custo real e itens em que a escolha muda (premissas da tela)
     economia_custo_real, n_muda = 0.0, 0
     try:
@@ -891,7 +905,10 @@ if not df_final.empty:
                 st.markdown(f"**{icone_semaforo(fichas_forn, fornecedor)} {fornecedor}**")
                 st.caption(" · ".join(x for x in partes if x))
                 # "$" solto vira fórmula no markdown do Streamlit: escapar o R$
+                _pct_cred = linha['Crédito'] / linha['Valor Total'] * 100 if linha['Valor Total'] else 0.0
+                _txt_pct = f"{_pct_cred:.1f}%".replace(".", ",")
                 st.markdown(f"Nota **{formatar_brl(linha['Valor Total'])}**  \n"
+                            f"Crédito IBS/CBS **{formatar_brl(linha['Crédito']) or 'R$ 0,00'}** ({_txt_pct} da nota)  \n"
                             f"Custo real **{formatar_brl(linha['Custo Real'])}**".replace("$", "\\$"))
                 with st.expander("Ver itens"):
                     itens_forn = df_pedido.loc[
