@@ -162,6 +162,20 @@ def gerar_css(tema: str) -> str:
     div.st-key-up_compacto [data-testid="stWidgetLabel"],
     div.st-key-up_compacto [data-testid="stFileUploaderFile"],
     div.st-key-up_compacto [data-testid="stFileUploaderPagination"] {{ display: none !important; }}
+    /* Alternador de tema encostado à direita da sua coluna, junto dos botões */
+    div.st-key-tema_topo, div.st-key-tema_topo [data-testid="stVerticalBlock"] {{ align-items: flex-end !important; }}
+    /* telas menores (notebook): título um pouco menor e sem o ícone de ajuda do alternador, para o
+       título continuar centralizado e os botões não se sobreporem */
+    @media (max-width: 1500px) {{
+        .brand-subtitle {{ font-size: 15px; }}
+        .brand-eyebrow {{ font-size: 12.5px; }}
+        div.st-key-tema_topo [data-testid="stTooltipIcon"] {{ display: none !important; }}
+        div.st-key-up_compacto [data-testid="stFileUploaderDropzone"]::before {{ font-size: .72rem; }}
+        div[class*="st-key-btn_pdf"] button p, div[class*="st-key-btn_xlsx"] button p {{ font-size: .72rem !important; }}
+        div[class*="st-key-btn_pdf"] button, div[class*="st-key-btn_xlsx"] button {{ padding: .2rem .25rem !important; }}
+    }}
+    /* sem quebra de linha no rótulo: em telas menores a coluna é estreita e o cartão engordava */
+    div.st-key-tema_topo label {{ white-space: nowrap !important; flex-wrap: nowrap !important; min-width: max-content; }}
     /* Botão "Diagnóstico da IA": canto direito da linha do título, alinhado à borda das tabelas */
     div.st-key-ia_topo, div.st-key-ia_topo [data-testid="stVerticalBlock"] {{ align-items: flex-end !important; }}
     /* PDF e Excel do cabeçalho: compactos, encostados à direita */
@@ -445,7 +459,8 @@ base_precos, historico_bruto, status_historico = construir_base_precos()
 # título, com o alternador de tema no canto direito do cartão.
 base64_logo = get_base64_logo(st.session_state['tema'])
 with st.container(key="header_card"):
-    c1, c2, c3 = st.columns([1.4, 4.6, 4.0])
+    # Colunas laterais iguais: o título (coluna do meio) fica centralizado no cartão.
+    c1, c2, c3 = st.columns([2.6, 4.8, 2.6])
     with c1:
         if base64_logo:
             st.markdown(
@@ -463,7 +478,7 @@ with st.container(key="header_card"):
             unsafe_allow_html=True,
         )
     # Canto direito: alternador de tema, Carregar, PDF e Excel lado a lado.
-    c_tema, c_up, c_pdf, c_xlsx = c3.columns([1.5, 0.8, 0.75, 0.75], vertical_alignment="center", gap="small")
+    c_tema, c_up, c_pdf, c_xlsx = c3.columns([0.95, 0.8, 0.75, 0.75], vertical_alignment="center", gap="small")
     # O uploader é criado antes do alternador: o st.rerun() da troca de tema não pode
     # cortar a execução antes de ele ser desenhado (senão o arquivo carregado se perde).
     with c_up, st.container(key="up_compacto"):
@@ -478,7 +493,7 @@ with st.container(key="header_card"):
     # mensagem parece que os botões de PDF/Excel sumiram ou quebraram.
     placeholder_pdf.button("📥 PDF", disabled=True, key="btn_pdf_desabilitado", use_container_width=True)
     placeholder_xlsx.button("📊 Excel", disabled=True, key="btn_xlsx_desabilitado", use_container_width=True)
-    with c_tema:
+    with c_tema, st.container(key="tema_topo"):
         modo_escuro = st.toggle(
             "☀️ / 🌙",
             value=(st.session_state['tema'] == 'Escuro'),
