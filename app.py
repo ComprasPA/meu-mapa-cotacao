@@ -24,6 +24,8 @@ from logica_cotacao import (
     gerar_pdf,
     gerar_excel,
 )
+from fornecedores_situacao import icone as icone_semaforo
+from ui_fornecedores import fichas_dos_fornecedores, secao_fornecedores
 from ui_tributos import secao_tributos
 
 # ==============================================================================
@@ -785,6 +787,15 @@ if not df_final.empty:
     # mostramos quanto cada um recebe e com quais itens, igual a um pedido
     # de fato emitido pra cada fornecedor.
     # ==========================================================================
+    # Dados e semáforo dos fornecedores: situação cadastral/fiscal da planilha do
+    # Portal de Compras. Se a leitura falhar, o Mapa segue sem o semáforo.
+    try:
+        fichas_forn, erro_forn = fichas_dos_fornecedores(
+            df_final['Fornecedor Cotado'].astype(str).unique(), obter_client_gspread(), FILE_ID)
+    except Exception as e:
+        fichas_forn, erro_forn = {}, f"{type(e).__name__}: {e}"
+    secao_fornecedores(fichas_forn, erro_forn)
+
     st.markdown("---")
     st.subheader("💰 Espelho do Pedido por Fornecedor")
     st.caption(
@@ -807,7 +818,8 @@ if not df_final.empty:
 
     for fornecedor, linha in resumo_fornecedores.iterrows():
         with st.expander(
-            f"🏢 {fornecedor} — {int(linha['Itens'])} item(ns) — {formatar_brl(linha['Valor Total'])}"
+            f"{icone_semaforo(fichas_forn, fornecedor)} {fornecedor} — {int(linha['Itens'])} item(ns) — "
+            f"{formatar_brl(linha['Valor Total'])}"
         ):
             itens_forn = df_pedido.loc[
                 df_pedido['Fornecedor Cotado'] == fornecedor,
