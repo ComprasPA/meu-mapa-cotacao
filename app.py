@@ -26,6 +26,7 @@ from logica_cotacao import (
 )
 from fornecedores_situacao import icone as icone_semaforo
 import custo_real
+from fornecedores_situacao import ICONES
 from ui_custo_real import secao_custo_real
 from ui_fornecedores import fichas_dos_fornecedores, secao_fornecedores
 from ui_ia import secao_ia
@@ -433,24 +434,18 @@ with st.container(key="header_card"):
             st.session_state['tema'] = tema_escolhido
             st.rerun()
 
-with st.expander("⚙️ Abrir / Fechar Configurações (Upload e Exportação)", expanded=False):
-    col_exp1, col_exp2 = st.columns([2, 1])
-
-    with col_exp1:
-        st.markdown("##### 📁 Upload do Mapa de Cotação")
-        uploaded_cot = st.file_uploader(
-            "Carregar Mapa de Cotação (.csv, .xlsx, .docx ou .mhtml)",
-            type=["csv", "xlsx", "docx", "mhtml", "html"]
-        )
-    with col_exp2:
-        st.markdown("##### 📥 Exportar")
-        col_pdf, col_xlsx = st.columns(2)
-        placeholder_pdf = col_pdf.empty()
-        placeholder_xlsx = col_xlsx.empty()
-        # Placeholders ficam vazios até o mapa ser processado — sem essa
-        # mensagem parece que os botões de PDF/Excel sumiram ou quebraram.
-        placeholder_pdf.button("📥 PDF", disabled=True, key="btn_pdf_desabilitado", use_container_width=True)
-        placeholder_xlsx.button("📊 Excel", disabled=True, key="btn_xlsx_desabilitado", use_container_width=True)
+col_up, col_pdf, col_xlsx = st.columns([3, 1, 1], vertical_alignment="bottom")
+with col_up:
+    uploaded_cot = st.file_uploader(
+        "Carregar mapa de cotação (.csv, .xlsx, .docx ou .mhtml)",
+        type=["csv", "xlsx", "docx", "mhtml", "html"]
+    )
+placeholder_pdf = col_pdf.empty()
+placeholder_xlsx = col_xlsx.empty()
+# Placeholders ficam vazios até o mapa ser processado — sem essa
+# mensagem parece que os botões de PDF/Excel sumiram ou quebraram.
+placeholder_pdf.button("📥 PDF", disabled=True, key="btn_pdf_desabilitado", use_container_width=True)
+placeholder_xlsx.button("📊 Excel", disabled=True, key="btn_xlsx_desabilitado", use_container_width=True)
 
 st.markdown("---")
 
@@ -613,6 +608,79 @@ if uploaded_cot is not None:
 # genérico — vem da coluna "COTACAO :" do export do TOTVS; se não achar
 # (outro formato de arquivo, ou coluna ausente), cai pro nome do próprio
 # arquivo enviado (que na prática já é o número da cotação, ex. "021132.xlsx").
+def secao_historico():
+    st.markdown('<div class="footer-pesquisa">', unsafe_allow_html=True)
+    st.markdown("**🔍 Consulta Rápida de Histórico por Código do Item**")
+    codigo_pesquisa = st.text_input("Digite ou cole o código do item:", "", key="input_pesquisa_fixa")
+    st.markdown('</div>', unsafe_allow_html=True)
+
+    if codigo_pesquisa:
+        cod_norm_pesquisa = normalizar_codigo(codigo_pesquisa)
+
+        if historico_bruto.empty or cod_norm_pesquisa is None:
+            st.warning(f"⚠️ Nenhuma compra anterior encontrada no histórico para o código **{codigo_pesquisa}**.")
+        else:
+            registros = historico_bruto[historico_bruto['Cod_Norm'] == cod_norm_pesquisa].sort_values('Data Emissao')
+
+            if registros.empty:
+                st.warning(f"⚠️ Nenhuma compra anterior encontrada no histórico para o código **{cod_norm_pesquisa}**.")
+            else:
+                st.success(f"Foram encontradas **{len(registros)}** ocorrência(s) de compra para o código **{cod_norm_pesquisa}**:")
+
+                df_historico_item = pd.DataFrame({
+                    'Pedido': registros['Pedido'] if 'Pedido' in registros.columns else '',
+                    'Data Emissão PC': registros['Data Emissao'].dt.strftime('%d/%m/%Y'),
+                    'Fornecedor da Compra': registros['Nome Fornece'],
+                    'Status Aprov': registros['Status Aprov'],
+                    'Quantidade': registros['Quantidade'],
+                    'Prc Unitario': registros['Prc Unitario'].apply(formatar_brl),
+                }).set_index('Pedido')
+                st.table(df_historico_item)
+
+                df_chart = registros[registros['Prc Unitario'] > 0].dropna(subset=['Data Emissao']).copy()
+                if not df_chart.empty:
+                    st.markdown("#### 📈 Evolução do Preço Histórico")
+                    df_chart = df_chart.sort_values('Data Emissao')
+                    df_chart["Data Formatada"] = df_chart["Data Emissao"].dt.strftime('%d/%m/%Y')
+                    df_chart["Preço Formatado BR"] = df_chart["Prc Unitario"].apply(
+                        lambda x: f"R$ {x:,.2f}".replace(',', 'X').replace('.', ',').replace('X', '.'))
+
+                    fig = px.line(
+                        df_chart,
+                        x="Data Formatada",
+                        y="Prc Unitario",
+                        markers=True,
+                        line_shape="spline",
+                        text="Preço Formatado BR"
+                    )
+
+                    fig.update_traces(
+                        fill='tozeroy',
+                        line=dict(color='#00d2c4', width=3),
+                        marker=dict(size=8, color='#00d2c4'),
+                        textposition="top center",
+                        cliponaxis=False,
+                    )
+
+                    fig.update_layout(
+                        xaxis_title="Data Emissão",
+                        yaxis_title="",
+                        plot_bgcolor='rgba(255,255,255,0.02)',
+                        paper_bgcolor='rgba(0,0,0,0)',
+                        font=dict(color='#333333'),
+                        xaxis=dict(showgrid=True, gridcolor='rgba(200,200,200,0.3)'),
+                        yaxis=dict(
+                            showgrid=True,
+                            gridcolor='rgba(200,200,200,0.3)',
+                            showticklabels=False,
+                        ),
+                        margin=dict(l=45, r=45, t=50, b=20)
+                    )
+
+                    st.plotly_chart(fig, use_container_width=True)
+
+
+
 numero_cotacao = extrair_numero_cotacao(cotacao)
 if not numero_cotacao and uploaded_cot is not None:
     numero_cotacao = os.path.splitext(uploaded_cot.name)[0].strip() or None
@@ -643,20 +711,112 @@ def _custo_unitario_para_escolha(df):
 df_final, aviso_valores_estranhos = processar_mapa_cotacao(cotacao, base_precos, _custo_unitario_para_escolha)
 
 if not df_final.empty:
-    st.subheader("📋 Mapa de Cotação Consolidado & Comparativo Histórico")
+    n_sem_historico = int((df_final['Observação'] == 'Sem histórico de compra').sum())
 
-    if aviso_valores_estranhos:
-        st.warning(
-            "⚠️ Uma fração grande dos itens tem variação muito alta e sistemática em relação ao "
-            "histórico (dezenas de vezes o preço anterior). Isso costuma indicar que os valores do "
-            "mapa e do histórico não estão na mesma unidade (ex.: valor de um lote vs. preço "
-            "unitário). Confira antes de usar esse comparativo para decisão de compra."
-        )
+    # Dados e semáforo dos fornecedores: situação cadastral/fiscal da planilha do
+    # Portal de Compras. Se a leitura falhar, o Mapa segue sem o semáforo.
+    # Todas as propostas (não só a mais barata): fornecedores que perderam por preço
+    # também entram no semáforo e no custo real.
+    cotacoes_todas = df_final.attrs.get('cotacoes_todas')
+    if cotacoes_todas is None or cotacoes_todas.empty:
+        cotacoes_todas = df_final[['Item', 'Código', 'Descrição', 'Qtd', 'Valor Cotado (R$)', 'Fornecedor Cotado']]
+    try:
+        fichas_forn, erro_forn = fichas_dos_fornecedores(
+            cotacoes_todas['Fornecedor Cotado'].astype(str).unique(), obter_client_gspread(), FILE_ID)
+    except Exception as e:
+        fichas_forn, erro_forn = {}, f"{type(e).__name__}: {e}"
 
-    n_sem_historico = (df_final['Observação'] == 'Sem histórico de compra').sum()
+    # Pedido por fornecedor: se o comprador fechar sempre com a melhor cotação de cada
+    # item (o 'Fornecedor Cotado' de cada linha de df_final), o pedido real fica dividido
+    # entre vários fornecedores, igual a um pedido de fato emitido para cada um.
+    df_pedido = df_final.copy()
+    df_pedido['Preço Total (R$)'] = df_pedido['Qtd'] * df_pedido['Valor Cotado (R$)']
+    df_pedido['Custo Real Total (R$)'] = df_pedido['Qtd'] * df_pedido['Custo Real (R$)']
+    resumo_fornecedores = (
+        df_pedido.groupby('Fornecedor Cotado')
+        .agg(Itens=('Preço Total (R$)', 'count'), **{'Valor Total': ('Preço Total (R$)', 'sum'),
+                                                      'Custo Real': ('Custo Real Total (R$)', 'sum')})
+        .sort_values('Valor Total', ascending=False)
+    )
+
+    # Economia ao escolher pelo custo real e itens em que a escolha muda (premissas da tela)
+    economia_custo_real, n_muda = 0.0, 0
+    try:
+        _forn_todos = list(dict.fromkeys(cotacoes_todas['Fornecedor Cotado'].astype(str)))
+        _prem = custo_real.premissas_do_estado(st.session_state, _forn_todos)
+        _linhas_cr = custo_real.calcular_linhas(cotacoes_todas, fichas_forn, _prem)
+        _escolhas_cr = custo_real.escolha_por_item(_linhas_cr)
+        _por_valor, _por_custo = custo_real.cenarios(_escolhas_cr, _prem)
+        economia_custo_real = _por_valor["Custo real (R$)"] - _por_custo["Custo real (R$)"]
+        n_muda = int(_escolhas_cr["Muda o fornecedor"].sum())
+    except Exception:
+        pass
+
+    # Pontos de atenção: só o que exige uma ação
+    alertas = []
+    for forn in resumo_fornecedores.index:
+        ficha = fichas_forn.get(forn, {})
+        semaforo = ficha.get("Semáforo", "Sem dados")
+        if semaforo != "Verde":
+            detalhe = ficha.get("Motivo") or ficha.get("Leitura") or "sem dados fiscais"
+            alertas.append(f"{ICONES.get(semaforo, '⚪')} **{forn}**: {detalhe}")
+    if erro_forn:
+        alertas.append(f"⚪ Dados dos fornecedores indisponíveis ({erro_forn}): sem regime e semáforo.")
+    if n_muda:
+        alertas.append(f"🔀 Em **{n_muda} item(ns)** o menor custo real é de outro fornecedor que não o de menor preço "
+                       f"(economia de {formatar_brl(economia_custo_real)} ao escolher pelo custo real).".replace("$", "\\$"))
     if n_sem_historico:
-        st.info(f"ℹ️ {n_sem_historico} item(ns) sem correspondência no histórico de compras — "
-                f"nenhum preço de referência foi inventado para eles.")
+        alertas.append(f"🕘 **{n_sem_historico} item(ns)** sem histórico de compra para comparar; "
+                       f"nenhum preço de referência foi inventado.")
+    if aviso_valores_estranhos:
+        alertas.append("⚠️ Muitos itens com variação muito alta e sistemática contra o histórico (dezenas de vezes o "
+                       "preço anterior): confira se mapa e histórico estão na mesma unidade antes de decidir.")
+
+    # Cabeçalho da cotação e números que decidem
+    st.caption(
+        f"{'Cotação ' + str(numero_cotacao) + ' · ' if numero_cotacao else ''}"
+        f"{len(df_final)} itens · {len(resumo_fornecedores)} fornecedor(es) no pedido"
+    )
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Total das notas", formatar_brl(df_pedido['Preço Total (R$)'].sum()),
+              help="Soma do valor das notas ao fechar cada item com o fornecedor escolhido.")
+    k2.metric("Custo real (nota − crédito)", formatar_brl(df_pedido['Custo Real Total (R$)'].sum()),
+              help="Nota menos o crédito de IBS/CBS, mais o risco de perder o crédito. Premissas na aba Fornecedores e custo real.")
+    k3.metric("Economia pelo custo real", formatar_brl(economia_custo_real) or "R$ 0,00",
+              help="Diferença de custo real entre fechar cada item pelo menor valor e pelo menor custo real.")
+    k4.metric("Pontos de atenção", len(alertas))
+
+    st.markdown("**Pedido recomendado, por fornecedor**")
+    _linhas_forn = list(resumo_fornecedores.iterrows())
+    for _ini in range(0, len(_linhas_forn), 3):
+        for _col, (fornecedor, linha) in zip(st.columns(3), _linhas_forn[_ini:_ini + 3]):
+            ficha = fichas_forn.get(fornecedor, {})
+            regime = custo_real.classificar_regime(ficha.get("Regime", ""))
+            partes = [None if regime == custo_real.DESCONHECIDO else regime, ficha.get("UF") or None,
+                      f"{int(linha['Itens'])} item(ns)"]
+            with _col, st.container(border=True):
+                st.markdown(f"**{icone_semaforo(fichas_forn, fornecedor)} {fornecedor}**")
+                st.caption(" · ".join(x for x in partes if x))
+                # "$" solto vira fórmula no markdown do Streamlit: escapar o R$
+                st.markdown(f"Nota **{formatar_brl(linha['Valor Total'])}**  \n"
+                            f"Custo real **{formatar_brl(linha['Custo Real'])}**".replace("$", "\\$"))
+                with st.expander("Ver itens"):
+                    itens_forn = df_pedido.loc[
+                        df_pedido['Fornecedor Cotado'] == fornecedor,
+                        ['Item', 'Código', 'Descrição', 'Qtd', 'Valor Cotado (R$)', 'Custo Real (R$)',
+                         'Preço Total (R$)', 'Custo Real Total (R$)']
+                    ].copy()
+                    for col_brl in ('Valor Cotado (R$)', 'Custo Real (R$)', 'Preço Total (R$)', 'Custo Real Total (R$)'):
+                        itens_forn[col_brl] = itens_forn[col_brl].apply(formatar_brl)
+                    st.table(itens_forn.set_index('Item'))
+
+    if alertas:
+        st.warning("\n".join(f"- {a}" for a in alertas))
+    else:
+        st.success("Sem pontos de atenção: fornecedores aptos e todos os itens com histórico.")
+
+    tab_itens, tab_forn, tab_trib, tab_ia, tab_hist = st.tabs(
+        ["Itens", "Fornecedores e custo real", "Tributos CBS/IBS", "Análise por IA", "Histórico do item"])
 
     # ==========================================================================
     # Grade interativa (ordenação e filtro por coluna, ao estilo Excel)
@@ -736,48 +896,61 @@ if not df_final.empty:
     t_grid = TEMAS.get(st.session_state['tema'], TEMAS['Claro'])
     tema_aggrid = 'dark' if st.session_state['tema'] == 'Escuro' else 'light'
 
+    ver_todas_colunas = tab_itens.toggle(
+        "Ver todas as colunas (mínimo, máximo, médio, última compra)", key="ver_todas_colunas")
+    if not ver_todas_colunas:
+        df_grid = df_grid[[c for c in ['Item', 'Código', 'Descrição', 'Qtd', 'Fornecedor Cotado', 'Valor Cotado (R$)',
+                                       'Custo Real (R$)', 'Var. vs Último (%)', 'Observação'] if c in df_grid.columns]]
+
     gb = GridOptionsBuilder.from_dataframe(df_grid)
+
+    def _cfg(coluna, **opcoes):
+        if coluna in df_grid.columns:
+            gb.configure_column(coluna, **opcoes)
     gb.configure_default_column(sortable=True, filter=True, resizable=True)
     # GridOptionsBuilder.from_dataframe já define autoSizeStrategy
     # "fitGridWidth" (estica as colunas pra preencher a tela, espremendo o
     # texto). Sobrescreve para "fitCellContents": cada coluna (cabeçalho e
     # célula, numa linha só) fica larga o suficiente pro maior conteúdo,
     # sem cortar nem quebrar linha — sobra vira rolagem horizontal.
-    gb.configure_grid_options(autoSizeStrategy={"type": "fitCellContents"})
-    gb.configure_column('Item', width=70, cellStyle={'textAlign': 'center'})
-    gb.configure_column('Código', width=100, cellStyle={'textAlign': 'center'})
-    gb.configure_column('Descrição', width=260, cellStyle={'textAlign': 'left'})
-    gb.configure_column('Unidade', width=90, cellStyle={'textAlign': 'center'})
-    gb.configure_column('Qtd', type=['numericColumn'], valueFormatter=formatter_qtd,
+    # Na visão enxuta (9 colunas) as colunas preenchem a largura da tela; com todas as colunas, rolagem horizontal.
+    gb.configure_grid_options(
+        autoSizeStrategy={"type": "fitCellContents"} if ver_todas_colunas else {"type": "fitGridWidth"})
+    _cfg('Item', width=70, cellStyle={'textAlign': 'center'})
+    _cfg('Código', width=100, cellStyle={'textAlign': 'center'})
+    _cfg('Descrição', width=260, cellStyle={'textAlign': 'left'})
+    _cfg('Unidade', width=90, cellStyle={'textAlign': 'center'})
+    _cfg('Qtd', type=['numericColumn'], valueFormatter=formatter_qtd,
                          cellStyle={'textAlign': 'right'}, width=90)
-    gb.configure_column('Fornecedor Cotado', width=200, cellStyle={'textAlign': 'left'})
+    _cfg('Fornecedor Cotado', width=200, cellStyle={'textAlign': 'left'})
     for col in colunas_moeda:
-        gb.configure_column(col, type=['numericColumn'], valueFormatter=formatter_moeda,
+        _cfg(col, type=['numericColumn'], valueFormatter=formatter_moeda,
                              cellStyle={'textAlign': 'right'}, width=150)
-    gb.configure_column('Data Última Compra', valueFormatter=formatter_data,
+    _cfg('Data Última Compra', valueFormatter=formatter_data,
                          cellStyle={'textAlign': 'center'}, width=130)
-    gb.configure_column('Fornecedor Última Compra', width=200, cellStyle={'textAlign': 'left'})
+    _cfg('Fornecedor Última Compra', width=200, cellStyle={'textAlign': 'left'})
     for col in colunas_pct:
-        gb.configure_column(col, type=['numericColumn'], valueFormatter=formatter_pct,
+        _cfg(col, type=['numericColumn'], valueFormatter=formatter_pct,
                              cellStyle=cellstyle_pct, width=140)
-    gb.configure_column(coluna_representatividade, type=['numericColumn'],
+    _cfg(coluna_representatividade, type=['numericColumn'],
                          valueFormatter=formatter_representatividade,
                          cellStyle={'textAlign': 'right'}, width=140)
-    gb.configure_column('Observação', width=180, cellStyle={'textAlign': 'center'})
+    _cfg('Observação', width=180, cellStyle={'textAlign': 'center'})
     grid_options = gb.build()
 
-    AgGrid(
-        df_grid,
-        gridOptions=grid_options,
-        theme=tema_aggrid,
-        height=600,
-        allow_unsafe_jscode=True,
-        custom_css={
-            ".ag-header-cell-label": {"font-weight": "bold", "justify-content": "center"},
-            ".ag-cell": {"font-size": "12px"},
-        },
-        key="grid_mapa_cotacao",
-    )
+    with tab_itens:
+        AgGrid(
+            df_grid,
+            gridOptions=grid_options,
+            theme=tema_aggrid,
+            height=min(600, 100 + 36 * len(df_grid)),
+            allow_unsafe_jscode=True,
+            custom_css={
+                ".ag-header-cell-label": {"font-weight": "bold", "justify-content": "center"},
+                ".ag-cell": {"font-size": "12px"},
+            },
+            key="grid_mapa_cotacao_completa" if ver_todas_colunas else "grid_mapa_cotacao",
+        )
 
     sufixo_arquivo = f"_{numero_cotacao}" if numero_cotacao else ""
 
@@ -800,71 +973,15 @@ if not df_final.empty:
         use_container_width=True,
     )
 
-    # ==========================================================================
-    # Espelho do Pedido: se o comprador fechar sempre com a melhor cotação de
-    # cada item (que já é o 'Fornecedor Cotado' de cada linha de df_final),
-    # o pedido de compra real fica dividido entre vários fornecedores — aqui
-    # mostramos quanto cada um recebe e com quais itens, igual a um pedido
-    # de fato emitido pra cada fornecedor.
-    # ==========================================================================
-    # Dados e semáforo dos fornecedores: situação cadastral/fiscal da planilha do
-    # Portal de Compras. Se a leitura falhar, o Mapa segue sem o semáforo.
-    # Todas as propostas (não só a mais barata): fornecedores que perderam por preço
-    # também entram no semáforo e no custo real.
-    cotacoes_todas = df_final.attrs.get('cotacoes_todas')
-    if cotacoes_todas is None or cotacoes_todas.empty:
-        cotacoes_todas = df_final[['Item', 'Código', 'Descrição', 'Qtd', 'Valor Cotado (R$)', 'Fornecedor Cotado']]
-    try:
-        fichas_forn, erro_forn = fichas_dos_fornecedores(
-            cotacoes_todas['Fornecedor Cotado'].astype(str).unique(), obter_client_gspread(), FILE_ID)
-    except Exception as e:
-        fichas_forn, erro_forn = {}, f"{type(e).__name__}: {e}"
-    secao_fornecedores(fichas_forn, erro_forn)
-    secao_custo_real(cotacoes_todas, fichas_forn)
-    secao_ia(cotacoes_todas, fichas_forn)
-
-    st.markdown("---")
-    st.subheader("💰 Espelho do Pedido por Fornecedor")
-    st.caption(
-        "Se você fechar com a melhor cotação de cada item (o menor custo real: preço menos crédito de "
-        "IBS/CBS), é assim que o pedido fica dividido entre os fornecedores — itens, quantidades, "
-        "preço unitário e total de cada um."
-    )
-
-    df_pedido = df_final.copy()
-    df_pedido['Preço Total (R$)'] = df_pedido['Qtd'] * df_pedido['Valor Cotado (R$)']
-    df_pedido['Custo Real Total (R$)'] = df_pedido['Qtd'] * df_pedido['Custo Real (R$)']
-
-    resumo_fornecedores = (
-        df_pedido.groupby('Fornecedor Cotado')
-        .agg(Itens=('Preço Total (R$)', 'count'), **{'Valor Total': ('Preço Total (R$)', 'sum'),
-                                                      'Custo Real': ('Custo Real Total (R$)', 'sum')})
-        .sort_values('Valor Total', ascending=False)
-    )
-
-    m_nota, m_real = st.columns(2)
-    m_nota.metric("Custo Total da Compra (total das notas)", formatar_brl(df_pedido['Preço Total (R$)'].sum()))
-    m_real.metric("Custo real (nota − crédito IBS/CBS + risco)",
-                  formatar_brl(df_pedido['Custo Real Total (R$)'].sum()),
-                  help="Critério do melhor preço: o fornecedor de cada item é o de menor custo real.")
-
-    for fornecedor, linha in resumo_fornecedores.iterrows():
-        with st.expander(
-            f"{icone_semaforo(fichas_forn, fornecedor)} {fornecedor} — {int(linha['Itens'])} item(ns) — "
-            f"nota {formatar_brl(linha['Valor Total'])} · custo real {formatar_brl(linha['Custo Real'])}"
-        ):
-            itens_forn = df_pedido.loc[
-                df_pedido['Fornecedor Cotado'] == fornecedor,
-                ['Item', 'Código', 'Descrição', 'Qtd', 'Valor Cotado (R$)', 'Custo Real (R$)',
-                 'Preço Total (R$)', 'Custo Real Total (R$)']
-            ].copy()
-            for col_brl in ('Valor Cotado (R$)', 'Custo Real (R$)', 'Preço Total (R$)', 'Custo Real Total (R$)'):
-                itens_forn[col_brl] = itens_forn[col_brl].apply(formatar_brl)
-            st.table(itens_forn.set_index('Item'))
-            st.markdown(f"**Total {fornecedor}: nota {formatar_brl(linha['Valor Total'])} · "
-                        f"custo real {formatar_brl(linha['Custo Real'])}**")
-
-    secao_tributos(df_final)
+    with tab_forn:
+        secao_fornecedores(fichas_forn, erro_forn)
+        secao_custo_real(cotacoes_todas, fichas_forn)
+    with tab_trib:
+        secao_tributos(df_final)
+    with tab_ia:
+        secao_ia(cotacoes_todas, fichas_forn)
+    with tab_hist:
+        secao_historico()
 elif uploaded_cot is not None:
     st.warning("⚠️ Nenhum item válido encontrado no arquivo carregado.")
 
@@ -877,75 +994,9 @@ st.markdown("---")
 # já filtrado/normalizado em construir_base_precos), em vez de varrer célula
 # a célula do CSV cru.
 # ==============================================================================
-st.markdown('<div class="footer-pesquisa">', unsafe_allow_html=True)
-st.markdown("**🔍 Consulta Rápida de Histórico por Código do Item**")
-codigo_pesquisa = st.text_input("Digite ou cole o código do item:", "", key="input_pesquisa_fixa")
-st.markdown('</div>', unsafe_allow_html=True)
-
-if codigo_pesquisa:
-    cod_norm_pesquisa = normalizar_codigo(codigo_pesquisa)
-
-    if historico_bruto.empty or cod_norm_pesquisa is None:
-        st.warning(f"⚠️ Nenhuma compra anterior encontrada no histórico para o código **{codigo_pesquisa}**.")
-    else:
-        registros = historico_bruto[historico_bruto['Cod_Norm'] == cod_norm_pesquisa].sort_values('Data Emissao')
-
-        if registros.empty:
-            st.warning(f"⚠️ Nenhuma compra anterior encontrada no histórico para o código **{cod_norm_pesquisa}**.")
-        else:
-            st.success(f"Foram encontradas **{len(registros)}** ocorrência(s) de compra para o código **{cod_norm_pesquisa}**:")
-
-            df_historico_item = pd.DataFrame({
-                'Pedido': registros['Pedido'] if 'Pedido' in registros.columns else '',
-                'Data Emissão PC': registros['Data Emissao'].dt.strftime('%d/%m/%Y'),
-                'Fornecedor da Compra': registros['Nome Fornece'],
-                'Status Aprov': registros['Status Aprov'],
-                'Quantidade': registros['Quantidade'],
-                'Prc Unitario': registros['Prc Unitario'].apply(formatar_brl),
-            }).set_index('Pedido')
-            st.table(df_historico_item)
-
-            df_chart = registros[registros['Prc Unitario'] > 0].dropna(subset=['Data Emissao']).copy()
-            if not df_chart.empty:
-                st.markdown("#### 📈 Evolução do Preço Histórico")
-                df_chart = df_chart.sort_values('Data Emissao')
-                df_chart["Data Formatada"] = df_chart["Data Emissao"].dt.strftime('%d/%m/%Y')
-                df_chart["Preço Formatado BR"] = df_chart["Prc Unitario"].apply(
-                    lambda x: f"R$ {x:,.2f}".replace(',', 'X').replace('.', ',').replace('X', '.'))
-
-                fig = px.line(
-                    df_chart,
-                    x="Data Formatada",
-                    y="Prc Unitario",
-                    markers=True,
-                    line_shape="spline",
-                    text="Preço Formatado BR"
-                )
-
-                fig.update_traces(
-                    fill='tozeroy',
-                    line=dict(color='#00d2c4', width=3),
-                    marker=dict(size=8, color='#00d2c4'),
-                    textposition="top center",
-                    cliponaxis=False,
-                )
-
-                fig.update_layout(
-                    xaxis_title="Data Emissão",
-                    yaxis_title="",
-                    plot_bgcolor='rgba(255,255,255,0.02)',
-                    paper_bgcolor='rgba(0,0,0,0)',
-                    font=dict(color='#333333'),
-                    xaxis=dict(showgrid=True, gridcolor='rgba(200,200,200,0.3)'),
-                    yaxis=dict(
-                        showgrid=True,
-                        gridcolor='rgba(200,200,200,0.3)',
-                        showticklabels=False,
-                    ),
-                    margin=dict(l=45, r=45, t=50, b=20)
-                )
-
-                st.plotly_chart(fig, use_container_width=True)
+if df_final.empty:
+    st.markdown("---")
+    secao_historico()
 
 st.markdown(
     f"<div style='text-align: center; margin-top: 30px;'>"
