@@ -260,3 +260,21 @@ def test_payload_do_diagnostico_continua_sem_dados_pessoais():
 def test_prompt_pede_favoravel_e_desfavoravel_por_fornecedor_e_nao_repete_tabela():
     assert "✅ Favorável" in ia.SYSTEM_PROMPT and "⚠️ Desfavorável" in ia.SYSTEM_PROMPT
     assert "NÃO repita a tabela" in ia.SYSTEM_PROMPT and "decisão de compra é sempre do comprador" in ia.SYSTEM_PROMPT
+
+
+def test_payload_traz_percentual_de_credito_por_fornecedor():
+    a = next(f for f in _payload()["fornecedores"] if f["fornecedor"] == "A")
+    assert a["credito_pct_da_nota"] == pytest.approx(26.5 / 126.5 * 100, abs=0.1)
+
+
+def test_prompt_responde_as_tres_perguntas_da_nova_tributacao():
+    for titulo in ("## Melhor compra", "## Quem gera mais crédito", "## Melhor cenário para comprar"):
+        assert titulo in ia.SYSTEM_PROMPT
+
+
+def test_tabela_de_credito_ordena_pelo_percentual_da_nota():
+    import ui_ia
+    p, resumo, *_ = _calculo()
+    t = ui_ia.tabela_credito(resumo)
+    assert list(t["Fornecedor"]) == ["A", "B"]          # A (regular, 20,9%) antes de B (Simples, 6%)
+    assert t["% da nota"].iloc[0].endswith("%")

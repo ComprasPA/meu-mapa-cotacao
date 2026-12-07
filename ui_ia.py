@@ -48,6 +48,18 @@ def tabela_cenarios(cenarios):
     return pd.DataFrame(linhas)
 
 
+def tabela_credito(resumo):
+    """Quem gera mais crédito de IBS/CBS (números do Python, sem IA), do maior para o menor % da nota."""
+    r = resumo.copy()
+    r["_pct"] = r["Crédito aproveitável (R$)"] / r["Nota (R$)"].where(r["Nota (R$)"] > 0, 1.0) * 100
+    r = r.sort_values(["_pct", "Crédito aproveitável (R$)"], ascending=False)
+    return pd.DataFrame({
+        "Fornecedor": r["Fornecedor"], "Regime": r["Regime"], "Semáforo": r["Semáforo"],
+        "Nota": r["Nota (R$)"].map(_brl), "Crédito aproveitável": r["Crédito aproveitável (R$)"].map(_brl),
+        "% da nota": r["_pct"].map(lambda v: f"{v:.1f}%".replace(".", ",")),
+        "Custo real": r["Custo real (R$)"].map(_brl)})
+
+
 @st.cache_data(ttl=24 * 3600, max_entries=50, show_spinner=False)
 def _analisar_cacheado(payload_json, observacoes, modelo, _chave):
     """Mesmos dados + mesmo contexto + mesmo modelo = mesma resposta, sem nova cobrança."""
@@ -74,6 +86,9 @@ def painel_ia(cotacoes, fichas, df_final=None):
     st.dataframe(tabela_cenarios(cenarios), hide_index=True, width="stretch")
     st.caption("Calculados pelo sistema com as premissas da aba Fornecedores e custo real. Os cenários de risco, de "
                "crédito não aproveitado e da ZFM são hipóteses de simulação, a validar com o time tributário.")
+
+    st.markdown("**Quem gera mais crédito de IBS/CBS**")
+    st.dataframe(tabela_credito(resumo), hide_index=True, width="stretch")
 
     chave, modelo = ia.configuracao(st.secrets)
     if not chave:

@@ -405,7 +405,7 @@ base_precos, historico_bruto, status_historico = construir_base_precos()
 # título, com o alternador de tema no canto direito do cartão.
 base64_logo = get_base64_logo(st.session_state['tema'])
 with st.container(key="header_card"):
-    c1, c2, c3 = st.columns([1.5, 6.0, 1.5])
+    c1, c2, c3 = st.columns([1.4, 4.6, 4.0])
     with c1:
         if base64_logo:
             st.markdown(
@@ -422,7 +422,22 @@ with st.container(key="header_card"):
             ''',
             unsafe_allow_html=True,
         )
-    with c3:
+    # Canto direito: alternador de tema, Carregar, PDF e Excel lado a lado.
+    c_tema, c_up, c_pdf, c_xlsx = c3.columns([1.0, 1.4, 1, 1], vertical_alignment="center")
+    # O uploader é criado antes do alternador: o st.rerun() da troca de tema não pode
+    # cortar a execução antes de ele ser desenhado (senão o arquivo carregado se perde).
+    with c_up, st.popover("Carregar", icon=":material/upload:", use_container_width=True):
+        uploaded_cot = st.file_uploader(
+            "Carregar mapa de cotação (.csv, .xlsx, .docx ou .mhtml)",
+            type=["csv", "xlsx", "docx", "mhtml", "html"],
+        )
+    placeholder_pdf = c_pdf.empty()
+    placeholder_xlsx = c_xlsx.empty()
+    # Placeholders ficam vazios até o mapa ser processado — sem essa
+    # mensagem parece que os botões de PDF/Excel sumiram ou quebraram.
+    placeholder_pdf.button("📥 PDF", disabled=True, key="btn_pdf_desabilitado", use_container_width=True)
+    placeholder_xlsx.button("📊 Excel", disabled=True, key="btn_xlsx_desabilitado", use_container_width=True)
+    with c_tema:
         modo_escuro = st.toggle(
             "☀️ / 🌙",
             value=(st.session_state['tema'] == 'Escuro'),
@@ -433,19 +448,6 @@ with st.container(key="header_card"):
         if tema_escolhido != st.session_state['tema']:
             st.session_state['tema'] = tema_escolhido
             st.rerun()
-
-col_up, col_pdf, col_xlsx = st.columns([3, 1, 1], vertical_alignment="bottom")
-with col_up:
-    uploaded_cot = st.file_uploader(
-        "Carregar mapa de cotação (.csv, .xlsx, .docx ou .mhtml)",
-        type=["csv", "xlsx", "docx", "mhtml", "html"]
-    )
-placeholder_pdf = col_pdf.empty()
-placeholder_xlsx = col_xlsx.empty()
-# Placeholders ficam vazios até o mapa ser processado — sem essa
-# mensagem parece que os botões de PDF/Excel sumiram ou quebraram.
-placeholder_pdf.button("📥 PDF", disabled=True, key="btn_pdf_desabilitado", use_container_width=True)
-placeholder_xlsx.button("📊 Excel", disabled=True, key="btn_xlsx_desabilitado", use_container_width=True)
 
 st.markdown("---")
 

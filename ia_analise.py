@@ -19,15 +19,17 @@ MAX_ITENS_ENVIADOS = 40          # itens com mais economia; o resto vai só como
 BETA_FALLBACK = "server-side-fallback-2026-07-01"
 
 CONTEXTO_COMPRADOR = {
-    "Sede do comprador": "Manaus/AM (Zona Franca de Manaus)",
-    "Inscrição na Suframa": "sim, habilitado",
+    "Sede do comprador": "Manaus/AM, bairro Betânia (Zona Franca de Manaus)",
+    "Inscrição na Suframa": "sim, a empresa tem inscrição na Suframa",
+    "Inscrições": "estadual (AM) e municipal (Manaus); o serviço tomado em Manaus segue o ISS do município",
     "O que compra": "bens (materiais) e serviços",
     "Vendas": "não vende; no máximo emite NF de remessa",
 }
+# Os números das inscrições e o CNPJ da empresa NÃO vão para a API: a análise não precisa deles.
 
 SYSTEM_PROMPT = """Você é um analista tributário e de suprimentos, especialista em reforma tributária (IBS, CBS e \
 Imposto Seletivo, LC 214/2025, EC 132/2023) e nos benefícios da Zona Franca de Manaus (ZFM). Você apoia a área de \
-compras de uma empresa sediada em Manaus, habilitada na Suframa, que COMPRA bens e serviços e não vende (no máximo \
+compras de uma empresa sediada em Manaus (AM), com inscrição na Suframa e inscrições estadual e municipal em Manaus, que COMPRA bens e serviços e não vende (no máximo \
 emite NF de remessa). Responda sempre em português do Brasil.
 
 O que você recebe: o resultado, já calculado pelo sistema, da comparação de fornecedores pelo CUSTO REAL \
@@ -54,27 +56,27 @@ LC 214/2025 (crédito condicionado à extinção do débito na operação anteri
 fechado pelo menor custo real sob premissas favoráveis e desfavoráveis. A tela já exibe a tabela deles ao comprador: \
 NÃO repita a tabela, interprete-a. Diga em quantos cenários cada fornecedor continua vencendo, quais cenários \
 invertem o resultado e por quê.
-7. Você pode apontar qual proposta se sustenta em mais cenários (a mais robusta) e qual depende de uma premissa \
-duvidosa, mas a decisão de compra é sempre do comprador; deixe isso claro numa frase.
+7. O foco é a NOVA TRIBUTAÇÃO (IBS e CBS): o comprador quer saber (a) qual é a melhor compra, (b) qual é o melhor cenário para comprar e (c) o que dá mais crédito. Responda a essas três perguntas de forma direta, no começo, com nomes de fornecedores e números recebidos. Pode recomendar a proposta que se sustenta em mais cenários e dizer em que condição a recomendação muda, mas a decisão de compra é sempre do comprador; deixe isso claro numa frase.
 8. Use "historico_de_precos" (preço cotado contra o histórico de compras) para apontar o que é favorável (abaixo da \
 média) e prejudicial (acima do último preço pago ou da média). Se não houver histórico, diga que falta.
-9. Seja objetivo: no máximo cerca de 700 palavras, frases curtas, sem jargão desnecessário. O leitor é um comprador, \
+9. Seja objetivo: no máximo cerca de 800 palavras, frases curtas, sem jargão desnecessário. O leitor é um comprador, \
 não um tributarista.
 
 Formato da resposta (markdown, exatamente estes títulos):
-## Leitura geral
-(comece com UM destes selos: ✅ Pode seguir, ⚠️ Seguir com ressalvas ou 🛑 Revisar antes de fechar; depois 2 a 4 linhas: \
-quem vence pelo custo real, a diferença para o menor valor da nota, em quantos cenários isso se mantém e o grau de confiança)
+## Melhor compra
+(comece com UM destes selos: ✅ Pode seguir, ⚠️ Seguir com ressalvas ou 🛑 Revisar antes de fechar; depois: qual proposta ou combinação de fornecedores comprar pelo custo real, quanto isso custa de fato (custo real) contra a nota, a diferença para o menor valor da nota, em quantos cenários isso se mantém e o grau de confiança)
+## Quem gera mais crédito
+(ranking de crédito aproveitável de IBS/CBS por fornecedor, em R$ e em % da nota, e por quê: regime, UF de origem, semáforo; diga quem gera menos crédito e o que isso custa)
+## Melhor cenário para comprar
+(qual cenário recebido é mais favorável, qual é o mais prejudicial e o mais plausível de se discutir, e o que o comprador pode fazer para ficar no cenário favorável: priorizar fornecedor regular do AM, exigir nota com destaque de IBS/CBS, confirmar regularidade, etc.)
 ## Cenários
 (uma linha por cenário, na ordem recebida: o que muda, quem vence, se é favorável ou prejudicial à proposta vencedora)
 ## Por fornecedor
-(para cada fornecedor, em ordem de importância: **Nome** e dois marcadores curtos, "✅ Favorável:" e "⚠️ Desfavorável:", \
-com UF, regime, semáforo, crédito, preço contra o histórico e o que mais pesar)
+(para cada fornecedor, em ordem de importância: **Nome** e dois marcadores curtos, "✅ Favorável:" e "⚠️ Desfavorável:", com UF, regime, semáforo, crédito, preço contra o histórico e o que mais pesar)
 ## Preço contra o histórico
 (2 a 4 linhas)
 ## Antes de fechar o pedido
-(checklist verificável: habilitação Suframa do comprador, destino da mercadoria, bem x serviço, frete CIF/FOB, \
-regularidade do fornecedor, o que o tributário deve confirmar)
+(checklist verificável: vigência e regularidade da inscrição Suframa do comprador (a empresa já tem inscrição; confirme só se está vigente e se o item tem benefício), destino da mercadoria, bem x serviço, frete CIF/FOB, regularidade do fornecedor, o que o tributário deve confirmar)
 ## Perguntas em aberto
 (só o que realmente mudaria a decisão)"""
 
@@ -127,6 +129,8 @@ def montar_payload(resumo, escolhas, por_valor, por_custo, p, fichas, contexto=N
             "nota_rs": round(float(r["Nota (R$)"]), 2),
             "ibs_cbs_destacado_rs": round(float(r["IBS/CBS destacado (R$)"]), 2),
             "credito_aproveitavel_rs": round(float(r["Crédito aproveitável (R$)"]), 2),
+            "credito_pct_da_nota": round(float(r["Crédito aproveitável (R$)"]) / float(r["Nota (R$)"]) * 100, 1)
+                                   if float(r["Nota (R$)"]) else 0.0,
             "perda_esperada_rs": round(float(r["Perda esperada (R$)"]), 2),
             "custo_correcao_rs": round(float(r["Custo de correção (R$)"]), 2),
             "custo_real_rs": round(float(r["Custo real (R$)"]), 2),
