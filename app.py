@@ -145,6 +145,25 @@ def gerar_css(tema: str) -> str:
     div[data-testid="stPopoverBody"] section[data-testid="stFileUploaderDropzone"] {{
         background-color: {t['input_bg']} !important;
     }}
+    /* "Carregar": o próprio campo de upload, em formato de botão compacto. Clicar em qualquer ponto dele
+       abre o seletor de arquivo (mesmo com arquivo já carregado), então some o resto do campo. */
+    div.st-key-up_compacto [data-testid="stFileUploaderDropzone"] {{
+        position: relative; display: flex !important; align-items: center; justify-content: center;
+        height: 2rem; min-height: 0 !important; padding: 0 .5rem !important; cursor: pointer;
+        background-color: {t['expander_header_bg']} !important; border: 1px solid {t['expander_border']} !important;
+        border-radius: 7px !important; box-shadow: 0 1px 2px rgba(28,36,32,.08);
+    }}
+    div.st-key-up_compacto [data-testid="stFileUploaderDropzone"]:hover {{ border-color: {t['verde']} !important; }}
+    div.st-key-up_compacto [data-testid="stFileUploaderDropzone"] > *:not(input) {{ display: none !important; }}
+    div.st-key-up_compacto [data-testid="stFileUploaderDropzone"]::before {{
+        content: "⬆ Carregar"; font-size: .8rem; font-weight: 600; color: {t['text']}; white-space: nowrap;
+    }}
+    div.st-key-up_compacto [data-testid="stFileUploaderDropzone"]:hover::before {{ color: {t['verde']}; }}
+    div.st-key-up_compacto [data-testid="stWidgetLabel"],
+    div.st-key-up_compacto [data-testid="stFileUploaderFile"],
+    div.st-key-up_compacto [data-testid="stFileUploaderPagination"] {{ display: none !important; }}
+    /* Botão "Diagnóstico da IA": canto direito da linha do título, alinhado à borda das tabelas */
+    div.st-key-ia_topo, div.st-key-ia_topo [data-testid="stVerticalBlock"] {{ align-items: flex-end !important; }}
     /* PDF e Excel do cabeçalho: compactos, encostados à direita */
     div[class*="st-key-btn_pdf"] button, div[class*="st-key-btn_xlsx"] button {{
         padding: 0.2rem 0.5rem !important; min-height: 2rem !important; font-size: 0.8rem !important;
@@ -444,13 +463,14 @@ with st.container(key="header_card"):
             unsafe_allow_html=True,
         )
     # Canto direito: alternador de tema, Carregar, PDF e Excel lado a lado.
-    c_tema, c_up, c_pdf, c_xlsx = c3.columns([1.0, 1.4, 0.75, 0.75], vertical_alignment="center", gap="small")
+    c_tema, c_up, c_pdf, c_xlsx = c3.columns([1.5, 0.8, 0.75, 0.75], vertical_alignment="center", gap="small")
     # O uploader é criado antes do alternador: o st.rerun() da troca de tema não pode
     # cortar a execução antes de ele ser desenhado (senão o arquivo carregado se perde).
-    with c_up, st.popover("Carregar", icon=":material/upload:", use_container_width=True):
+    with c_up, st.container(key="up_compacto"):
         uploaded_cot = st.file_uploader(
             "Carregar mapa de cotação (.csv, .xlsx, .docx ou .mhtml)",
             type=["csv", "xlsx", "docx", "mhtml", "html"],
+            label_visibility="collapsed",
         )
     placeholder_pdf = c_pdf.empty()
     placeholder_xlsx = c_xlsx.empty()

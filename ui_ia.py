@@ -104,10 +104,12 @@ def painel_ia(cotacoes, fichas, df_final=None, cores=None):
     if cotacoes is None or cotacoes.empty:
         return
     chave, modelo = ia.configuracao(st.secrets)
-    # Título com o botão da IA ao lado: desabilitado enquanto a IA lê, vira popup quando pronta.
-    c_titulo, c_botao = st.columns([0.3, 0.7], vertical_alignment="center")
-    c_titulo.subheader("🤖 Diagnóstico da cotação")
-    slot_ia = c_botao.empty()
+    st.subheader("🤖 Diagnóstico da cotação")
+    # Botão da IA no canto direito, logo acima da tabela: desabilitado enquanto a IA lê, vira popup quando pronta.
+    c_titulo, c_botao = st.columns([0.75, 0.25], vertical_alignment="bottom")
+    c_titulo.markdown("**Cenários, do mais favorável ao mais prejudicial**")
+    # container com chave: o CSS do app o alinha à direita (div.st-key-ia_topo)
+    slot_ia = c_botao.container(key="ia_topo").empty()
     if chave:
         slot_ia.button("🤖 Diagnóstico da IA (gerando…)", disabled=True, key="ia_slot_gerando")
     try:
@@ -118,7 +120,6 @@ def painel_ia(cotacoes, fichas, df_final=None, cores=None):
         st.error(f"Não foi possível preparar o diagnóstico: {type(e).__name__}: {e}")
         return
 
-    st.markdown("**Cenários, do mais favorável ao mais prejudicial**")
     st.markdown(html_tabela(tabela_cenarios(cenarios), cores), unsafe_allow_html=True)
     st.caption("Calculados pelo sistema com as premissas da aba Fornecedores e custo real. Os cenários de risco, de "
                "crédito não aproveitado e da ZFM são hipóteses de simulação, a validar com o time tributário.")
