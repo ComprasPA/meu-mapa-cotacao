@@ -884,13 +884,20 @@ if not df_final.empty:
         f"{'Cotação ' + str(numero_cotacao) + ' · ' if numero_cotacao else ''}"
         f"{len(df_final)} itens · {len(resumo_fornecedores)} fornecedor(es) no pedido"
     )
-    k1, k2, k3, k4 = st.columns(4)
+    k1, k2, k3, k_cred, k4 = st.columns(5)
     k1.metric("Total das notas", formatar_brl(df_pedido['Preço Total (R$)'].sum()),
               help="Soma do valor das notas ao fechar cada item com o fornecedor escolhido.")
     k2.metric("Custo real (nota − crédito)", formatar_brl(df_pedido['Custo Real Total (R$)'].sum()),
               help="Nota menos o crédito de IBS/CBS, mais o risco de perder o crédito. Premissas na aba Fornecedores e custo real.")
     k3.metric("Economia pelo custo real", formatar_brl(economia_custo_real) or "R$ 0,00",
               help="Diferença de custo real entre fechar cada item pelo menor valor e pelo menor custo real.")
+    _cred_total = float(resumo_fornecedores['Crédito'].sum())
+    _nota_total = float(df_pedido['Preço Total (R$)'].sum())
+    k_cred.metric("Crédito IBS/CBS", formatar_brl(_cred_total) or "R$ 0,00",
+                  delta=(f"{_cred_total / _nota_total * 100:.1f}% da nota".replace(".", ",") if _nota_total else None),
+                  delta_color="off", delta_arrow="off",
+                  help="Soma do crédito de IBS/CBS aproveitável de todos os fornecedores do pedido recomendado, "
+                       "com as premissas da aba Fornecedores e custo real.")
     k4.metric("Pontos de atenção", len(alertas))
 
     st.markdown("**Pedido recomendado, por fornecedor**")
