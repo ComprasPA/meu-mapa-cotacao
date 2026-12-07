@@ -1,4 +1,5 @@
 import streamlit as st
+import streamlit.components.v1 as components
 import pandas as pd
 import numpy as np
 import os
@@ -47,8 +48,11 @@ st.set_page_config(
 # cada execução, então a troca feita no seletor (mais abaixo, dentro do
 # expander) já se aplica no mesmo rerun.
 # ==============================================================================
+# O tema escolhido é lembrado entre visitas: fica no endereço (?tema=escuro) e no navegador
+# (localStorage), e um pequeno script no topo (mais abaixo) devolve a escolha ao abrir o app.
+_tema_url = str(st.query_params.get("tema", "")).lower()
 if 'tema' not in st.session_state:
-    st.session_state['tema'] = 'Claro'
+    st.session_state['tema'] = 'Escuro' if _tema_url == 'escuro' else 'Claro'
 
 TEMAS = {
     'Claro': dict(
@@ -335,6 +339,22 @@ def get_base64_logo(tema: str):
 
 st.markdown(gerar_css(st.session_state['tema']), unsafe_allow_html=True)
 
+# Tema ao abrir: 1) o que o usuário escolheu por último (gravado no navegador, ou ?tema= no endereço);
+# 2) sem escolha gravada, o tema do sistema/navegador dele (prefers-color-scheme). O script aciona o
+# alternador do cabeçalho (a janela do script não pode navegar a página). Quando o escuro vem só do
+# sistema, a escolha NÃO é gravada: o app continua acompanhando o sistema até o usuário usar o alternador.
+components.html(
+    "<script>(function(){try{var P=window.parent,k='pa_mapa_tema',g=P.localStorage,"
+    "p=new URL(P.location.href).searchParams.get('tema');"
+    "if(p){if(P.__paAuto){P.__paAuto=false;}else{g.setItem(k,p);}return;}"
+    "var s=g.getItem(k),d=s||(P.matchMedia('(prefers-color-scheme: dark)').matches?'escuro':'claro');"
+    "if(d!=='escuro')return;var n=0,t=setInterval(function(){"
+    "var i=P.document.querySelector('.st-key-tema_topo input[type=checkbox]');"
+    "if(i){clearInterval(t);if(!i.checked){if(!s)P.__paAuto=true;i.click();}}else if(++n>40)clearInterval(t);},250);"
+    "}catch(e){}})();</script>"
+    "<!-- " + str(st.query_params.get("tema", "")) + " -->",
+    height=0)
+
 # ==============================================================================
 # 1. BASE HISTÓRICA — mesma planilha do Portal Gestão de Compras
 #
@@ -517,6 +537,7 @@ with st.container(key="header_card"):
         tema_escolhido = "Escuro" if modo_escuro else "Claro"
         if tema_escolhido != st.session_state['tema']:
             st.session_state['tema'] = tema_escolhido
+            st.query_params["tema"] = tema_escolhido.lower()
             st.rerun()
 
 st.markdown("---")
