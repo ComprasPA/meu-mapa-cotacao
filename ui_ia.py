@@ -8,6 +8,7 @@ do cache por 24 h, então reabrir o mesmo arquivo não custa de novo.
 """
 import hashlib
 import json
+import re
 
 import pandas as pd
 import streamlit as st
@@ -138,9 +139,14 @@ def painel_ia(cotacoes, fichas, df_final=None):
         if estado["assinatura"] != assinatura:
             st.warning("As premissas, o contexto ou os dados mudaram desde esta leitura da IA. "
                        "Clique em “Atualizar análise” para refazê-la.")
-        with st.container(border=True):
-            # "$" duplo vira fórmula LaTeX no Streamlit e estraga os valores em R$
-            st.markdown(estado["texto"].replace("\\$", "$").replace("$", "\\$"))
+        # Janela popup, fechada por padrão: a leitura é longa e quem quiser abre.
+        with st.popover("🤖 Abrir a leitura da IA: melhor compra, crédito e cenários"):
+            # a janela se ajusta ao conteúdo; esta linha invisível a deixa larga o bastante para ler
+            st.markdown('<div style="width:min(900px, 80vw); height:0"></div>', unsafe_allow_html=True)
+            # "$" duplo vira fórmula LaTeX no Streamlit e estraga os valores em R$;
+            # títulos "##" ficam grandes demais dentro da janela, então viram "####".
+            texto = estado["texto"].replace("\\$", "$").replace("$", "\\$")
+            st.markdown(re.sub(r"(?m)^##\s+", "#### ", texto))
         st.caption(f"Modelo: {estado['modelo']} · {estado['tokens_entrada']:,} tokens de entrada, "
                    f"{estado['tokens_saida']:,} de saída. Análise de apoio, não substitui o parecer tributário. "
                    "Foram enviados à Anthropic só nome, UF, regime e semáforo dos fornecedores e os valores "

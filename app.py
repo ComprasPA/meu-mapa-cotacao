@@ -130,7 +130,9 @@ def gerar_css(tema: str) -> str:
     header {{ visibility: hidden !important; }}
     #MainMenu {{ visibility: hidden !important; }}
     footer {{ visibility: hidden !important; }}
-    div[data-baseweb="modal"], div.stDialog, div[role="dialog"] {{
+    /* Esconde os diálogos modais do Streamlit. Não filtrar por role="dialog": os popovers
+       (Carregar, Leitura da IA) também usam esse role e sumiriam. */
+    div[data-baseweb="modal"], div.stDialog {{
         display: none !important;
     }}
     button[data-testid^="stBaseButton"] {{
