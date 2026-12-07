@@ -1,0 +1,148 @@
+"""Seção "Custo real" do Mapa de Cotação: valor da nota menos os créditos de IBS/CBS.
+
+Cálculo em custo_real.py; aqui só a tela (premissas editáveis, matriz por fornecedor no
+formato do exemplo da área de compras, ranking, cenários e itens em que a escolha muda).
+"""
+import pandas as pd
+import streamlit as st
+
+import custo_real as cr
+from fornecedores_situacao import ICONES
+from logica_cotacao import formatar_brl
+
+
+def _brl(valor, sinal=""):
+    if valor is None or valor != valor or abs(valor) < 0.005:
+        return "—"
+    return f"{sinal}{formatar_brl(abs(valor))}"
+
+
+def _premissas(fornecedores):
+    with st.expander("⚙️ Premissas da simulação (editáveis)"):
+        st.caption("Percentuais de simulação, não oficiais. Valide com o time tributário.")
+        c1, c2, c3 = st.columns(3)
+        p = cr.Premissas(
+            aliquota_total=c1.number_input("IBS + CBS sobre o preço (%)", 0.0, 60.0, 26.5, 0.5, key="cr_aliq",
+                                           help="Alíquota de referência usada no exemplo; o imposto vai por fora do preço."),
+            credito_simples_pct=c2.number_input("Crédito do Simples (% do valor da nota)", 0.0, 30.0, 6.0, 0.5,
+                                                key="cr_simples",
+                                                help="O comprador só se credita do IBS/CBS recolhido no DAS."),
+            credito_mei_pct=c3.number_input("Crédito do MEI (% do valor da nota)", 0.0, 30.0, 0.0, 0.5, key="cr_mei"),
+        )
+        st.markdown("**Chance de perder o crédito, por semáforo do fornecedor (% do crédito)**")
+        r1, r2, r3, r4 = st.columns(4)
+        p.risco_perda = {
+            "Verde": r1.number_input("🟢 Verde", 0.0, 100.0, 0.0, 1.0, key="cr_r_verde"),
+            "Amarelo": r2.number_input("🟡 Amarelo", 0.0, 100.0, 5.0, 1.0, key="cr_r_amarelo"),
+            "Sem dados": r3.number_input("⚪ Não avaliado", 0.0, 100.0, 10.0, 1.0, key="cr_r_semdados"),
+            "Vermelho": r4.number_input("🔴 Vermelho", 0.0, 100.0, 100.0, 1.0, key="cr_r_vermelho"),
+        }
+        st.markdown("**Custo de correção por fornecedor (R$, contado uma vez)**")
+        colunas = st.columns(min(len(fornecedores), 4) or 1)
+        for i, forn in enumerate(fornecedores):
+            p.custo_correcao[forn] = colunas[i % len(colunas)].number_input(
+                forn[:32], 0.0, step=100.0, value=0.0, key=f"cr_corr_{forn}")
+    return p
+
+
+def _matriz(resumo):
+    """Fornecedores em colunas, no formato do exemplo da área de compras."""
+    linhas = {
+        "Regime": [r for r in resumo["Regime"]],
+        "Semáforo": [ICONES.get(s, "⚪") + " " + s for s in resumo["Semáforo"]],
+        "Itens cotados": [str(n) for n in resumo["Itens cotados"]],
+        "Preço sem IBS/CBS": [_brl(v) for v in resumo["Preço sem IBS/CBS (R$)"]],
+        "IBS/CBS destacado": [_brl(v) for v in resumo["IBS/CBS destacado (R$)"]],
+        "Total da nota (valor cotado)": [_brl(v) for v in resumo["Nota (R$)"]],
+        "Crédito aproveitável": [_brl(v, "– ") for v in resumo["Crédito aproveitável (R$)"]],
+        "Risco de perda de crédito": [_brl(v, "+ ") for v in resumo["Perda esperada (R$)"]],
+        "Custo de correção": [_brl(v, "+ ") for v in resumo["Custo de correção (R$)"]],
+        "Custo real": [_brl(v) for v in resumo["Custo real (R$)"]],
+    }
+    return pd.DataFrame(linhas, index=list(resumo["Fornecedor"])).T
+
+
+def secao_custo_real(cotacoes, fichas):
+    """`cotacoes`: todas as cotações (item x fornecedor); `fichas`: {fornecedor: ficha} ou {}."""
+    if cotacoes is None or cotacoes.empty:
+        return
+    st.markdown("---")
+    st.subheader("⚖️ Custo real — valor da nota menos os créditos de IBS/CBS")
+    st.caption("O menor valor cotado nem sempre é a melhor condição: o comprador no regime regular recupera o "
+               "IBS/CBS destacado, e o crédito muda conforme o regime e a regularidade do fornecedor. "
+               "Vale para operações a partir de 2027 (em 2026 a CBS de 0,9% e o IBS de 0,1% são apenas teste). "
+               "Custo real = nota − crédito + perda esperada de crédito + custo de correção.")
+    if not fichas:
+        st.info("Dados dos fornecedores indisponíveis: regime e semáforo não puderam ser lidos; "
+                "todos foram tratados como regime regular, com a chance de perda dos não avaliados.")
+
+    fornecedores = list(dict.fromkeys(cotacoes["Fornecedor Cotado"].astype(str)))
+    p = _premissas(fornecedores)
+    linhas = cr.calcular_linhas(cotacoes, fichas, p)
+    resumo = cr.resumo_por_fornecedor(linhas, p)
+
+    sem_regime = [f for f in fornecedores if cr.classificar_regime(fichas.get(f, {}).get("Regime", "")) == cr.DESCONHECIDO]
+    if sem_regime:
+        st.warning("Regime não informado (assumido regular): " + "; ".join(sem_regime[:8])
+                   + (" …" if len(sem_regime) > 8 else ""))
+
+    st.markdown("**Por fornecedor**")
+    st.table(_matriz(resumo))
+    pela_nota, pelo_custo, parciais = cr.ranking_fornecedores(resumo)
+    if pela_nota:
+        m1, m2 = st.columns(2)
+        m1.info("**Pela nota:** " + ", ".join(pela_nota))
+        m2.success("**Pelo custo real:** " + ", ".join(pelo_custo))
+        if pela_nota and pela_nota[0] != pelo_custo[0]:
+            st.warning(f"O menor valor de nota ({pela_nota[0]}) não é o menor custo real ({pelo_custo[0]}).")
+    if parciais:
+        st.caption("Fora do ranking por não terem cotado todos os itens: " + ", ".join(parciais) + ".")
+
+    escolhas = cr.escolha_por_item(linhas)
+    if (escolhas["Cotações"] <= 1).all():
+        st.info("Este arquivo traz uma única cotação por item, então não há o que comparar entre fornecedores. "
+                "Carregue o mapa com todas as propostas para ver a escolha pelo custo real.")
+        return
+    por_valor, por_custo = cr.cenarios(escolhas, p)
+    st.markdown("**Fechando cada item com…**")
+    a, b, c = st.columns(3)
+    a.metric("Menor valor — custo real", formatar_brl(por_valor["Custo real (R$)"]),
+             help=f"Total das notas: {formatar_brl(por_valor['Nota (R$)'])} · {por_valor['Fornecedores']} fornecedor(es)")
+    b.metric("Menor custo real — custo real", formatar_brl(por_custo["Custo real (R$)"]),
+             help=f"Total das notas: {formatar_brl(por_custo['Nota (R$)'])} · {por_custo['Fornecedores']} fornecedor(es)")
+    diferenca = por_valor["Custo real (R$)"] - por_custo["Custo real (R$)"]
+    c.metric("Economia ao escolher pelo custo real", formatar_brl(diferenca) or "R$ 0,00")
+
+    muda = escolhas[escolhas["Muda o fornecedor"]].sort_values("Economia (R$)", ascending=False)
+    if muda.empty:
+        st.success("Em todos os itens o menor valor também é o menor custo real.")
+    else:
+        st.markdown(f"**{len(muda)} item(ns) em que o menor custo real é de outro fornecedor**")
+        exibir = pd.DataFrame({
+            "Item": muda["Item"], "Descrição": muda["Descrição"],
+            "Menor valor": muda["Menor valor"], "Nota": muda["Nota (menor valor)"].map(_brl),
+            "Custo real": muda["Custo real (menor valor)"].map(_brl),
+            "Menor custo real": muda["Menor custo real"], "Nota ": muda["Nota (menor custo)"].map(_brl),
+            "Custo real ": muda["Custo real (menor custo)"].map(_brl),
+            "Economia": muda["Economia (R$)"].map(_brl),
+        })
+        st.dataframe(exibir, hide_index=True, use_container_width=True)
+
+    with st.expander("📚 Base do cálculo e cautelas"):
+        st.markdown(
+            "- Crédito do comprador no regime regular = IBS/CBS destacado na nota, **desde que o imposto da "
+            "operação anterior tenha sido extinto** (pagamento ou split payment) — "
+            "[LC 214/2025, art. 47](https://www2.camara.leg.br/legin/fed/leicom/2025/leicomplementar-214-16-janeiro-2025-796905-publicacaooriginal-174141-pl.html).\n"
+            "- Fornecedor do Simples que recolhe IBS/CBS no DAS: o crédito fica limitado ao valor recolhido "
+            "([Fenacon](https://fenacon.org.br/reforma-tributaria/simples-nacional-e-ibs-cbs-impactos-para-fornecedor-e-cliente/)). "
+            "Se ele optar pelo regime regular do IBS/CBS, o crédito passa a ser o do valor destacado.\n"
+            "- Fornecedor com pendência no recolhimento ou nota fiscal incorreta pode custar o crédito: por isso o "
+            "semáforo entra como chance de perda "
+            "([Vectigalia](https://vectigalia.com.br/credito-condicionado-pagamento-fornecedor-ibs-cbs/)).\n"
+            "- Comparar fornecedores pelo custo líquido (preço menos créditos aproveitáveis) é a prática indicada para a "
+            "cotação ([Migalhas](https://www.migalhas.com.br/depeso/466555/reforma-tributaria-o-impacto-do-ibs-e-da-cbs-na-contratacao)).\n"
+            "- Premissas padrão: IBS+CBS 26,5%, crédito do Simples 6% da nota, chance de perda de 0% (verde), 5% "
+            "(amarelo), 10% (não avaliado) e 100% (vermelho). São simulação, não valores oficiais; durante a "
+            "transição (2027–2032) as alíquotas e o convívio com ICMS/ISS mudam o resultado.\n"
+            "- O valor cotado é tratado como o total da nota. Itens com alíquota reduzida, isenção ou Imposto "
+            "Seletivo precisam de ajuste.")

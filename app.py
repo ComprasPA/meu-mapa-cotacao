@@ -25,6 +25,7 @@ from logica_cotacao import (
     gerar_excel,
 )
 from fornecedores_situacao import icone as icone_semaforo
+from ui_custo_real import secao_custo_real
 from ui_fornecedores import fichas_dos_fornecedores, secao_fornecedores
 from ui_tributos import secao_tributos
 
@@ -789,12 +790,18 @@ if not df_final.empty:
     # ==========================================================================
     # Dados e semáforo dos fornecedores: situação cadastral/fiscal da planilha do
     # Portal de Compras. Se a leitura falhar, o Mapa segue sem o semáforo.
+    # Todas as propostas (não só a mais barata): fornecedores que perderam por preço
+    # também entram no semáforo e no custo real.
+    cotacoes_todas = df_final.attrs.get('cotacoes_todas')
+    if cotacoes_todas is None or cotacoes_todas.empty:
+        cotacoes_todas = df_final[['Item', 'Código', 'Descrição', 'Qtd', 'Valor Cotado (R$)', 'Fornecedor Cotado']]
     try:
         fichas_forn, erro_forn = fichas_dos_fornecedores(
-            df_final['Fornecedor Cotado'].astype(str).unique(), obter_client_gspread(), FILE_ID)
+            cotacoes_todas['Fornecedor Cotado'].astype(str).unique(), obter_client_gspread(), FILE_ID)
     except Exception as e:
         fichas_forn, erro_forn = {}, f"{type(e).__name__}: {e}"
     secao_fornecedores(fichas_forn, erro_forn)
+    secao_custo_real(cotacoes_todas, fichas_forn)
 
     st.markdown("---")
     st.subheader("💰 Espelho do Pedido por Fornecedor")

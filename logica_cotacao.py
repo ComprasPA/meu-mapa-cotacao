@@ -410,6 +410,11 @@ def processar_mapa_cotacao(cotacao: pd.DataFrame, base_precos: pd.DataFrame):
             'Var. vs Último (%)', 'Var. vs Médio (%)', 'Observação', 'Representatividade (%)'
         ]
         df_final = df_merge[colunas_exatas]
+        # Todas as cotações (item x fornecedor), não só a mais barata: o custo real
+        # (custo_real.py) compara fornecedores pelo valor líquido de créditos.
+        df_final.attrs["cotacoes_todas"] = df_bruto[
+            ['Item', 'Código', 'Descrição', 'Qtd', 'Valor Cotado (R$)', 'Fornecedor Cotado']
+        ].copy().reset_index(drop=True)
 
     return df_final, aviso_valores_estranhos
 

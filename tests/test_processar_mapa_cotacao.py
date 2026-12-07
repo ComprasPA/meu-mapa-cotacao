@@ -401,3 +401,15 @@ class TestExtrairNumeroCotacao:
     def test_ignora_linhas_vazias_e_usa_o_primeiro_valor_valido(self):
         cotacao = pd.DataFrame({'COTACAO :': ['', '021132', '021132'], 'Produto': ['x', 'y', 'z']})
         assert extrair_numero_cotacao(cotacao) == '021132'
+
+
+def test_guarda_todas_as_cotacoes_alem_da_mais_barata():
+    cotacao = pd.DataFrame({
+        'Item': ['1', '1', '1'], 'Código': ['100', '100', '100'], 'Descrição': ['Parafuso'] * 3,
+        'Qtd': [10, 10, 10], 'Fornecedor': ['A', 'B', 'C'], 'Valor Unitário': ['5,00', '4,00', '6,00'],
+    })
+    df_final, _ = processar_mapa_cotacao(cotacao, _base_precos([]))
+    assert list(df_final['Fornecedor Cotado']) == ['B']
+    todas = df_final.attrs['cotacoes_todas']
+    assert sorted(todas['Fornecedor Cotado']) == ['A', 'B', 'C']
+    assert set(todas.columns) >= {'Item', 'Código', 'Qtd', 'Valor Cotado (R$)', 'Fornecedor Cotado'}
