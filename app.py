@@ -145,6 +145,13 @@ def gerar_css(tema: str) -> str:
     div[data-testid="stPopoverBody"] section[data-testid="stFileUploaderDropzone"] {{
         background-color: {t['input_bg']} !important;
     }}
+    /* PDF e Excel do cabeçalho: compactos, encostados à direita */
+    div[class*="st-key-btn_pdf"] button, div[class*="st-key-btn_xlsx"] button {{
+        padding: 0.2rem 0.5rem !important; min-height: 2rem !important; font-size: 0.8rem !important;
+    }}
+    div[class*="st-key-btn_pdf"] button p, div[class*="st-key-btn_xlsx"] button p {{
+        font-size: 0.8rem !important; white-space: nowrap !important;
+    }}
     button[data-testid="stPopoverButton"],
     button[data-testid^="stBaseButton"] {{
         background-color: {t['expander_header_bg']} !important;
@@ -437,7 +444,7 @@ with st.container(key="header_card"):
             unsafe_allow_html=True,
         )
     # Canto direito: alternador de tema, Carregar, PDF e Excel lado a lado.
-    c_tema, c_up, c_pdf, c_xlsx = c3.columns([1.0, 1.4, 1, 1], vertical_alignment="center")
+    c_tema, c_up, c_pdf, c_xlsx = c3.columns([1.0, 1.4, 0.75, 0.75], vertical_alignment="center", gap="small")
     # O uploader é criado antes do alternador: o st.rerun() da troca de tema não pode
     # cortar a execução antes de ele ser desenhado (senão o arquivo carregado se perde).
     with c_up, st.popover("Carregar", icon=":material/upload:", use_container_width=True):
@@ -1017,7 +1024,7 @@ if not df_final.empty:
     with tab_hist:
         secao_historico()
     with painel_diagnostico:
-        painel_ia(cotacoes_todas, fichas_forn, df_final)
+        painel_ia(cotacoes_todas, fichas_forn, df_final, cores=TEMAS[st.session_state['tema']])
 elif uploaded_cot is not None:
     st.warning("⚠️ Nenhum item válido encontrado no arquivo carregado.")
 

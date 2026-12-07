@@ -7,6 +7,7 @@ análise" (nada de chamar a API a cada clique). O mesmo conteúdo, já calculado
 do cache por 24 h, então reabrir o mesmo arquivo não custa de novo.
 """
 import hashlib
+import html
 import json
 import re
 
@@ -61,6 +62,30 @@ def tabela_credito(resumo):
         "Custo real": r["Custo real (R$)"].map(_brl)})
 
 
+CORES_PADRAO = {"th_bg": "#f1f3f5", "th_text": "#1f2c34", "td_text": "#000000", "row_bg": "#ffffff",
+                "td_border": "#d9d9d9", "expander_header_bg": "#f8f9fa"}
+
+
+def html_tabela(df, cores=None):
+    """Tabela HTML com as cores do tema do app. O st.dataframe segue o tema do sistema operacional
+    e fica escuro num app claro (e vice-versa); esta não depende do sistema."""
+    c = {**CORES_PADRAO, **{k: v for k, v in (cores or {}).items() if k in CORES_PADRAO}}
+
+    def cel(v):
+        # "$" duplo vira fórmula LaTeX no markdown do Streamlit: usar a entidade HTML
+        return html.escape(str(v)).replace("$", "&#36;")
+    cab = "".join(f"<th>{cel(h)}</th>" for h in df.columns)
+    corpo = "".join("<tr>" + "".join(f"<td>{cel(v)}</td>" for v in linha) + "</tr>"
+                    for linha in df.itertuples(index=False))
+    css = (f"<style>.tab-ia{{width:100%;overflow-x:auto}}"
+           f".tab-ia table{{width:100%;border-collapse:collapse;font-size:13px;border:1px solid {c['td_border']}}}"
+           f".tab-ia th{{background:{c['th_bg']};color:{c['th_text']};text-align:left;padding:6px 10px;"
+           f"border:1px solid {c['td_border']}}}"
+           f".tab-ia td{{background:{c['row_bg']};color:{c['td_text']};padding:5px 10px;border:1px solid {c['td_border']}}}"
+           f".tab-ia tr:nth-child(even) td{{background:{c['expander_header_bg']}}}</style>")
+    return f'{css}<div class="tab-ia"><table><thead><tr>{cab}</tr></thead><tbody>{corpo}</tbody></table></div>'
+
+
 @st.cache_data(ttl=24 * 3600, max_entries=50, show_spinner=False)
 def _analisar_cacheado(payload_json, observacoes, modelo, _chave):
     """Mesmos dados + mesmo contexto + mesmo modelo = mesma resposta, sem nova cobrança."""
@@ -71,27 +96,36 @@ def _hash(obj):
     return hashlib.sha256(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()
 
 
-def painel_ia(cotacoes, fichas, df_final=None):
-    """Desenha o diagnóstico (chamar dentro de um container reservado no topo da página)."""
+def painel_ia(cotacoes, fichas, df_final=None, cores=None):
+    """Desenha o diagnóstico (chamar dentro de um container reservado no topo da página).
+
+    `cores`: cores do tema do app (th_bg, th_text, td_text, row_bg, td_border, expander_header_bg).
+    """
     if cotacoes is None or cotacoes.empty:
         return
-    st.subheader("🤖 Diagnóstico da cotação")
+    chave, modelo = ia.configuracao(st.secrets)
+    # Título com o botão da IA ao lado: desabilitado enquanto a IA lê, vira popup quando pronta.
+    c_titulo, c_botao = st.columns([0.3, 0.7], vertical_alignment="center")
+    c_titulo.subheader("🤖 Diagnóstico da cotação")
+    slot_ia = c_botao.empty()
+    if chave:
+        slot_ia.button("🤖 Diagnóstico da IA (gerando…)", disabled=True, key="ia_slot_gerando")
     try:
         p, resumo, escolhas, por_valor, por_custo = _resultado_do_calculo(cotacoes, fichas)
         cenarios = cr.cenarios_de_sensibilidade(cotacoes, fichas, p)
     except Exception as e:
+        slot_ia.empty()
         st.error(f"Não foi possível preparar o diagnóstico: {type(e).__name__}: {e}")
         return
 
     st.markdown("**Cenários, do mais favorável ao mais prejudicial**")
-    st.dataframe(tabela_cenarios(cenarios), hide_index=True, width="stretch")
+    st.markdown(html_tabela(tabela_cenarios(cenarios), cores), unsafe_allow_html=True)
     st.caption("Calculados pelo sistema com as premissas da aba Fornecedores e custo real. Os cenários de risco, de "
                "crédito não aproveitado e da ZFM são hipóteses de simulação, a validar com o time tributário.")
 
     st.markdown("**Quem gera mais crédito de IBS/CBS**")
-    st.dataframe(tabela_credito(resumo), hide_index=True, width="stretch")
+    st.markdown(html_tabela(tabela_credito(resumo), cores), unsafe_allow_html=True)
 
-    chave, modelo = ia.configuracao(st.secrets)
     if not chave:
         st.info("A leitura da IA está desligada: falta a chave da API da Anthropic nos *secrets* do app "
                 "(`ANTHROPIC_API_KEY`; opcional `ANTHROPIC_MODEL`). No Streamlit Cloud: Settings → Secrets. "
@@ -134,13 +168,14 @@ def painel_ia(cotacoes, fichas, df_final=None):
         st.session_state["ia_resultado"] = estado
 
     if estado.get("erro"):
+        slot_ia.empty()
         st.error(estado["erro"])
     else:
         if estado["assinatura"] != assinatura:
             st.warning("As premissas, o contexto ou os dados mudaram desde esta leitura da IA. "
                        "Clique em “Atualizar análise” para refazê-la.")
-        # Janela popup, fechada por padrão: a leitura é longa e quem quiser abre.
-        with st.popover("🤖 Abrir a leitura da IA: melhor compra, crédito e cenários"):
+        # Botão ao lado do título; a leitura abre em popup (fechada por padrão: o texto é longo).
+        with slot_ia.container(), st.popover("🤖 Diagnóstico da IA"):
             # a janela se ajusta ao conteúdo; esta linha invisível a deixa larga o bastante para ler
             st.markdown('<div style="width:min(900px, 80vw); height:0"></div>', unsafe_allow_html=True)
             # "$" duplo vira fórmula LaTeX no Streamlit e estraga os valores em R$;

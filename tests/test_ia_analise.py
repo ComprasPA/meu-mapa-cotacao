@@ -278,3 +278,13 @@ def test_tabela_de_credito_ordena_pelo_percentual_da_nota():
     t = ui_ia.tabela_credito(resumo)
     assert list(t["Fornecedor"]) == ["A", "B"]          # A (regular, 20,9%) antes de B (Simples, 6%)
     assert t["% da nota"].iloc[0].endswith("%")
+
+
+def test_html_tabela_escapa_e_nao_deixa_dois_cifroes_virarem_latex():
+    import ui_ia
+    df = pd.DataFrame({"Forn <b>": ["A & B"], "Valor": ["R$ 1,00 e R$ 2,00"]})
+    h = ui_ia.html_tabela(df, {"th_bg": "#111111"})
+    assert "$" not in h and "&#36;" in h
+    assert "<b>" not in h and "&lt;b&gt;" in h and "A &amp; B" in h
+    assert "#111111" in h and "<table>" in h
+    assert "\n\n" not in h   # linha em branco quebraria o bloco HTML no markdown
