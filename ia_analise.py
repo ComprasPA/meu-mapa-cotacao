@@ -52,8 +52,10 @@ do produto e da cadeia); (c) serviços, importação e compra dentro do AM segue
 LC 214/2025 (crédito condicionado à extinção do débito na operação anterior).
 4. Simples Nacional: SEMPRE diga se o fornecedor é Simples puro (IBS/CBS dentro do DAS, crédito limitado ao que o DAS \
 recolheu; seja cauteloso) ou Simples híbrido (optou pelo regime regular do IBS/CBS, destaca na nota e gera crédito \
-cheio como o regular). Se o regime vier como "Simples (puro/híbrido não informado)", diga isso e que o sistema \
-calculou como puro; peça para confirmar qual é, pois um híbrido geraria bem mais crédito.
+cheio como o regular). Se o regime vier como "Simples puro (sugerido pela API)" ou "Simples híbrido (sugerido pela \
+API)", é uma sugestão da consulta à Receita, não o que o fornecedor informou: diga isso. Se vier como "Simples \
+(puro/híbrido não informado)", diga isso e que o sistema calculou como puro; peça para confirmar qual é, pois um \
+híbrido geraria bem mais crédito.
 5. Não dê parecer jurídico. Termine indicando o que o time tributário precisa validar.
 6. Os "cenarios_de_sensibilidade" já foram calculados pelo sistema (o primeiro é a base). Eles mostram o pedido \
 fechado pelo menor custo real sob premissas favoráveis e desfavoráveis. A tela já exibe a tabela deles ao comprador: \

@@ -89,7 +89,7 @@ def secao_custo_real(cotacoes, fichas):
     linhas = cr.calcular_linhas(cotacoes, fichas, p)
     resumo = cr.resumo_por_fornecedor(linhas, p)
 
-    sem_regime = [f for f in fornecedores if cr.classificar_regime(fichas.get(f, {}).get("Regime", "")) == cr.DESCONHECIDO]
+    sem_regime = [f for f in fornecedores if cr.regime_da_ficha(fichas.get(f, {})) == cr.DESCONHECIDO]
     if sem_regime:
         st.warning("Regime não informado (assumido regular): " + "; ".join(sem_regime[:8])
                    + (" …" if len(sem_regime) > 8 else ""))
@@ -144,9 +144,9 @@ def secao_custo_real(cotacoes, fichas):
             "- **Simples puro** (recolhe o IBS/CBS no DAS): o crédito fica limitado ao valor recolhido "
             "([Fenacon](https://fenacon.org.br/reforma-tributaria/simples-nacional-e-ibs-cbs-impactos-para-fornecedor-e-cliente/)). "
             "**Simples híbrido** (optou pelo regime regular do IBS/CBS): o crédito passa a ser o do valor destacado. "
-            "Quando o cadastro traz só \"Simples Nacional\", não dá para saber qual dos dois é: o app trata como "
-            "puro e avisa no rótulo. Para marcar, grave \"Simples híbrido\" ou \"Simples puro\" em REGIME_TRIBUTARIO "
-            "do cadastro.\n"
+            "O que o fornecedor informou no cadastro (REGIME_TRIBUTARIO com \"híbrido\" ou \"puro\") sempre vale. "
+            "Quando o cadastro traz só \"Simples Nacional\", o app usa a sugestão da FiscalAPI (consulta à Receita; "
+            "rótulo \"sugerido pela API\") e, sem ela, trata como puro e avisa no rótulo.\n"
             "- Fornecedor com pendência no recolhimento ou nota fiscal incorreta pode custar o crédito: por isso o "
             "semáforo entra como chance de perda "
             "([Vectigalia](https://vectigalia.com.br/credito-condicionado-pagamento-fornecedor-ibs-cbs/)).\n"

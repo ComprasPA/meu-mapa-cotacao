@@ -33,7 +33,12 @@ REGULAR, MEI, PESSOA_FISICA, DESCONHECIDO = "Regular", "MEI", "Pessoa física", 
 # O cadastro costuma trazer só "Simples Nacional": aí não dá para saber, e o cálculo segue como puro.
 SIMPLES_PURO, SIMPLES_HIBRIDO = "Simples puro", "Simples híbrido"
 SIMPLES = "Simples (puro/híbrido não informado)"
-SIMPLES_VIA_DAS = (SIMPLES, SIMPLES_PURO)   # regimes do Simples cujo crédito vem do DAS
+# Quando o cadastro não informa, a FiscalAPI sugere (fiscalapi.py); o que o fornecedor informou sempre vence.
+SIMPLES_PURO_API, SIMPLES_HIBRIDO_API = "Simples puro (sugerido pela API)", "Simples híbrido (sugerido pela API)"
+SIMPLES_VIA_DAS = (SIMPLES, SIMPLES_PURO, SIMPLES_PURO_API)   # regimes do Simples cujo crédito vem do DAS
+SIMPLES_HIBRIDOS = (SIMPLES_HIBRIDO, SIMPLES_HIBRIDO_API)     # destacam IBS/CBS: crédito cheio
+TODOS_SIMPLES = SIMPLES_VIA_DAS + SIMPLES_HIBRIDOS
+CHAVE_SUGESTAO_API = "Simples sugerido (API)"                 # na ficha: "hibrido" ou "puro"
 
 
 @dataclass
@@ -75,12 +80,26 @@ def classificar_regime(texto):
     return DESCONHECIDO
 
 
+def regime_da_ficha(ficha):
+    """Regime da ficha do fornecedor. O que o cadastro informa (puro/híbrido) vem primeiro; só se ele traz
+    "Simples" sem dizer qual, vale a sugestão da API (ficha[CHAVE_SUGESTAO_API]), se houver."""
+    ficha = ficha or {}
+    regime = classificar_regime(ficha.get("Regime", ""))
+    if regime == SIMPLES:
+        sugestao = ficha.get(CHAVE_SUGESTAO_API)
+        if sugestao == "hibrido":
+            return SIMPLES_HIBRIDO_API
+        if sugestao == "puro":
+            return SIMPLES_PURO_API
+    return regime
+
+
 def credito_da_nota(nota, regime, p: Premissas):
     """(IBS/CBS destacado na nota, crédito aproveitável antes do risco). Regime desconhecido = regular.
 
     Simples híbrido destaca o IBS/CBS na nota e gera crédito cheio, como o regular; o Simples puro
     (ou sem informação de puro/híbrido) só gera o percentual recolhido no DAS."""
-    if regime in (REGULAR, DESCONHECIDO, SIMPLES_HIBRIDO):
+    if regime in (REGULAR, DESCONHECIDO) + SIMPLES_HIBRIDOS:
         destacado = nota * p.aliquota_total / (100 + p.aliquota_total)
         return destacado, destacado
     if regime in SIMPLES_VIA_DAS:
@@ -100,12 +119,12 @@ def calcular_linhas(cotacoes, fichas, p: Premissas):
     for _, row in cotacoes.iterrows():
         forn = str(row["Fornecedor Cotado"])
         ficha = fichas.get(forn, {})
-        regime = classificar_regime(ficha.get("Regime", ""))
+        regime = regime_da_ficha(ficha)
         semaforo = ficha.get("Semáforo", "Sem dados")
         nota = float(row["Valor Cotado (R$)"]) * float(row["Qtd"])
         destacado, credito = credito_da_nota(nota, regime, p)
         uf = str(ficha.get("UF") or "")
-        if p.credito_zero_fora_am and uf and uf != "AM" and regime in (REGULAR, DESCONHECIDO, SIMPLES_HIBRIDO):
+        if p.credito_zero_fora_am and uf and uf != "AM" and regime in (REGULAR, DESCONHECIDO) + SIMPLES_HIBRIDOS:
             destacado, credito = 0.0, 0.0
         if p.sem_credito:
             credito = 0.0

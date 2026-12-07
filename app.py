@@ -905,7 +905,7 @@ if not df_final.empty:
     for _ini in range(0, len(_linhas_forn), 3):
         for _col, (fornecedor, linha) in zip(st.columns(3), _linhas_forn[_ini:_ini + 3]):
             ficha = fichas_forn.get(fornecedor, {})
-            regime = custo_real.classificar_regime(ficha.get("Regime", ""))
+            regime = custo_real.regime_da_ficha(ficha)
             partes = [None if regime == custo_real.DESCONHECIDO else regime, ficha.get("UF") or None,
                       f"{int(linha['Itens'])} item(ns)"]
             with _col, st.container(border=True):
