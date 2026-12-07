@@ -21,6 +21,7 @@ def _df_final_exemplo():
         'Qtd': 100,
         'Fornecedor Cotado': 'Fornecedor Barato',
         'Valor Cotado (R$)': 9.90,
+        'Custo Real (R$)': 7.50,
         'Último Preço Pago (R$)': 10.0,
         'Data Última Compra': pd.Timestamp('2026-01-15'),
         'Fornecedor Última Compra': 'Fornecedor Antigo',
@@ -39,6 +40,7 @@ def _df_final_exemplo():
         'Qtd': 200,
         'Fornecedor Cotado': 'Fornecedor X',
         'Valor Cotado (R$)': 2.5,
+        'Custo Real (R$)': 2.5,
         'Último Preço Pago (R$)': "",
         'Data Última Compra': "",
         'Fornecedor Última Compra': "",
@@ -97,10 +99,11 @@ class TestGerarExcel:
         linha1 = [c.value for c in ws[2]]
         assert linha1[0] == '1'
         assert linha1[6] == pytest.approx(9.90)  # Valor Cotado (R$)
+        assert linha1[7] == pytest.approx(7.50)  # Custo Real (R$)
 
         linha2 = [c.value for c in ws[3]]
         assert linha2[6] == pytest.approx(2.5)
-        assert linha2[7] is None  # Último Preço Pago (R$) vazio -> None na planilha
+        assert linha2[8] is None  # Último Preço Pago (R$) vazio -> None na planilha
 
     def test_df_vazio_nao_quebra_geracao(self):
         colunas = ['Item', 'Código', 'Descrição', 'Unidade', 'Qtd',

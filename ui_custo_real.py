@@ -72,9 +72,14 @@ def secao_custo_real(cotacoes, fichas):
                "IBS/CBS destacado, e o crédito muda conforme o regime e a regularidade do fornecedor. "
                "Vale para operações a partir de 2027 (em 2026 a CBS de 0,9% e o IBS de 0,1% são apenas teste). "
                "Custo real = nota − crédito + perda esperada de crédito + custo de correção.")
+    st.radio("Melhor preço de cada item (fornecedor usado no grid, no Espelho do Pedido, no PDF e no Excel)",
+             ["Custo real", "Menor valor da nota"], key="cr_criterio", horizontal=True,
+             help="Custo real = preço menos o crédito de IBS/CBS (mais o risco de perder o crédito).")
     if not fichas:
-        st.info("Dados dos fornecedores indisponíveis: regime e semáforo não puderam ser lidos; "
-                "todos foram tratados como regime regular, com a chance de perda dos não avaliados.")
+        st.warning("Dados dos fornecedores indisponíveis: sem regime e semáforo não dá para estimar o crédito. "
+                   "O Mapa escolheu pelo menor valor da nota; os cálculos abaixo tratam todos como regime regular.")
+    elif st.session_state.get("cr_criterio", "Custo real") != "Custo real":
+        st.info("Critério atual: menor valor da nota. A tabela abaixo mostra o que mudaria pelo custo real.")
 
     fornecedores = list(dict.fromkeys(cotacoes["Fornecedor Cotado"].astype(str)))
     p = _premissas(fornecedores)

@@ -172,7 +172,7 @@ def consolidar_base_precos(df: pd.DataFrame, status_filtro: str = None):
 # PROCESSAMENTO DO MAPA DE COTAÇÃO em app.py — recebe a tabela já extraída
 # do arquivo de upload, não lida com st.file_uploader/st.progress)
 # ==============================================================================
-def processar_mapa_cotacao(cotacao: pd.DataFrame, base_precos: pd.DataFrame):
+def processar_mapa_cotacao(cotacao: pd.DataFrame, base_precos: pd.DataFrame, custo_unitario_fn=None):
     """
     Em vez de varrer célula a célula do histórico procurando o código
     (O(itens_mapa × linhas_histórico), lento e sujeito a falso-positivo),
@@ -182,6 +182,12 @@ def processar_mapa_cotacao(cotacao: pd.DataFrame, base_precos: pd.DataFrame):
     daquele código (cobre tanto o mapa já resumido, uma linha por item,
     quanto o mapa bruto multi-fornecedor com código só na primeira linha do
     grupo — usamos ffill no código antes de agrupar).
+
+    `custo_unitario_fn` (opcional): recebe o DataFrame de todas as cotações (Código, Qtd,
+    Valor Cotado (R$), Fornecedor Cotado) e devolve o custo real por unidade (preço menos
+    crédito de IBS/CBS, ver custo_real.py) de cada linha. Com ela, a melhor cotação por item
+    passa a ser o MENOR CUSTO REAL, não o menor valor; sem ela vale o menor valor, e a coluna
+    'Custo Real (R$)' repete o valor cotado.
 
     Retorna (df_final, aviso_valores_estranhos):
         df_final: DataFrame vazio se `cotacao` estiver vazia ou nenhum item
@@ -326,7 +332,10 @@ def processar_mapa_cotacao(cotacao: pd.DataFrame, base_precos: pd.DataFrame):
         # Melhor cotação por item = MENOR valor entre as linhas do mesmo
         # código (Passo 2 da skill) — cobre tanto o mapa já resumido (uma
         # linha por item) quanto o mapa multi-fornecedor bruto.
-        df_bruto = df_bruto.sort_values('Valor Cotado (R$)')
+        df_bruto['Custo Real (R$)'] = df_bruto['Valor Cotado (R$)']
+        if custo_unitario_fn is not None:
+            df_bruto['Custo Real (R$)'] = custo_unitario_fn(df_bruto)
+        df_bruto = df_bruto.sort_values(['Custo Real (R$)', 'Valor Cotado (R$)'])
         df_melhor = df_bruto.drop_duplicates(subset=['Cod_Norm'], keep='first').copy()
         df_melhor = df_melhor.sort_values('Item')
 
@@ -404,7 +413,7 @@ def processar_mapa_cotacao(cotacao: pd.DataFrame, base_precos: pd.DataFrame):
 
         colunas_exatas = [
             'Item', 'Código', 'Descrição', 'Unidade', 'Qtd',
-            'Fornecedor Cotado', 'Valor Cotado (R$)',
+            'Fornecedor Cotado', 'Valor Cotado (R$)', 'Custo Real (R$)',
             'Último Preço Pago (R$)', 'Data Última Compra', 'Fornecedor Última Compra',
             'Preço Médio (R$)', 'Preço Mín. Histórico (R$)', 'Preço Máx. Histórico (R$)',
             'Var. vs Último (%)', 'Var. vs Médio (%)', 'Observação', 'Representatividade (%)'
@@ -519,10 +528,10 @@ def gerar_pdf(df, numero_cotacao=None):
     pdf = PDFProfissional()
     pdf.add_page()
 
-    col_widths = [8, 16, 38, 8, 17, 30, 17, 30, 17, 20, 20, 20, 22, 14]
+    col_widths = [8, 16, 33, 8, 17, 17, 28, 17, 28, 17, 20, 20, 20, 22, 14]
     headers = [
         "Item", "Codigo", "Descricao", "Qtd",
-        "Vl Cotado", "Forn. Cotado", "Ult. Preco",
+        "Vl Cotado", "Custo Real", "Forn. Cotado", "Ult. Preco",
         "Forn. Ult.", "Preco Med.", "Var vs Med(%)", "Preco Min.", "Preco Max.", "Observacao", "Repr.%"
     ]
 
@@ -567,10 +576,11 @@ def gerar_pdf(df, numero_cotacao=None):
         pdf.cell(col_widths[2], 6, limpar_texto_pdf(str(row['Descrição'])[:26]), border=1, fill=fill, align="L")
         pdf.cell(col_widths[3], 6, limpar_texto_pdf(str(row['Qtd'])), border=1, fill=fill, align="C")
         pdf.cell(col_widths[4], 6, limpar_texto_pdf(formatar_brl(row['Valor Cotado (R$)'])), border=1, fill=fill, align="R")
-        pdf.cell(col_widths[5], 6, limpar_texto_pdf(str(row['Fornecedor Cotado'])[:18]), border=1, fill=fill, align="L")
-        pdf.cell(col_widths[6], 6, limpar_texto_pdf(ult_preco_str), border=1, fill=fill, align="R")
-        pdf.cell(col_widths[7], 6, limpar_texto_pdf(forn_ant_str[:18]), border=1, fill=fill, align="L")
-        pdf.cell(col_widths[8], 6, limpar_texto_pdf(preco_med_str), border=1, fill=fill, align="R")
+        pdf.cell(col_widths[5], 6, limpar_texto_pdf(formatar_brl(row['Custo Real (R$)'])), border=1, fill=fill, align="R")
+        pdf.cell(col_widths[6], 6, limpar_texto_pdf(str(row['Fornecedor Cotado'])[:17]), border=1, fill=fill, align="L")
+        pdf.cell(col_widths[7], 6, limpar_texto_pdf(ult_preco_str), border=1, fill=fill, align="R")
+        pdf.cell(col_widths[8], 6, limpar_texto_pdf(forn_ant_str[:17]), border=1, fill=fill, align="L")
+        pdf.cell(col_widths[9], 6, limpar_texto_pdf(preco_med_str), border=1, fill=fill, align="R")
 
         if var_val != "":
             if var_val < 0:
@@ -580,13 +590,13 @@ def gerar_pdf(df, numero_cotacao=None):
             else:
                 pdf.set_text_color(0, 0, 0)
 
-        pdf.cell(col_widths[9], 6, limpar_texto_pdf(var_str), border=1, fill=fill, align="R")
+        pdf.cell(col_widths[10], 6, limpar_texto_pdf(var_str), border=1, fill=fill, align="R")
 
         pdf.set_text_color(0, 0, 0)
-        pdf.cell(col_widths[10], 6, limpar_texto_pdf(min_str), border=1, fill=fill, align="R")
-        pdf.cell(col_widths[11], 6, limpar_texto_pdf(max_str), border=1, fill=fill, align="R")
-        pdf.cell(col_widths[12], 6, limpar_texto_pdf(str(row['Observação'])[:22]), border=1, fill=fill, align="L")
-        pdf.cell(col_widths[13], 6, limpar_texto_pdf(repr_str), border=1, fill=fill, align="R")
+        pdf.cell(col_widths[11], 6, limpar_texto_pdf(min_str), border=1, fill=fill, align="R")
+        pdf.cell(col_widths[12], 6, limpar_texto_pdf(max_str), border=1, fill=fill, align="R")
+        pdf.cell(col_widths[13], 6, limpar_texto_pdf(str(row['Observação'])[:22]), border=1, fill=fill, align="L")
+        pdf.cell(col_widths[14], 6, limpar_texto_pdf(repr_str), border=1, fill=fill, align="R")
 
         pdf.ln()
         fill = not fill
@@ -628,7 +638,7 @@ def gerar_excel(df: pd.DataFrame, numero_cotacao=None) -> bytes:
     ws.title = "Comparativo_Cotacao"
 
     headers = ['Item', 'Cód. Produto', 'Descrição do Item', 'Unid.', 'Qtd',
-               'Fornecedor Cotado', 'Valor Cotado (R$)',
+               'Fornecedor Cotado', 'Valor Cotado (R$)', 'Custo Real (R$)',
                'Último Preço Pago (R$)', 'Data Última Compra', 'Fornecedor Última Compra',
                'Preço Médio (R$)', 'Preço Mín. Histórico (R$)', 'Preço Máx. Histórico (R$)',
                'Var. vs Último (%)', 'Var. vs Médio (%)', 'Observação', 'Representatividade (%)']
@@ -665,6 +675,7 @@ def gerar_excel(df: pd.DataFrame, numero_cotacao=None) -> bytes:
         ws.append([
             r['Item'], r['Código'], r['Descrição'], r['Unidade'], r['Qtd'],
             r['Fornecedor Cotado'], float(r['Valor Cotado (R$)']) if r['Valor Cotado (R$)'] != "" else None,
+            float(r['Custo Real (R$)']) if r['Custo Real (R$)'] != "" else None,
             float(r['Último Preço Pago (R$)']) if r['Último Preço Pago (R$)'] != "" else None,
             data_str,
             r['Fornecedor Última Compra'],
@@ -682,15 +693,15 @@ def gerar_excel(df: pd.DataFrame, numero_cotacao=None) -> bytes:
         for cell in row:
             cell.font = Font(name=FONT_XLSX, size=10)
             cell.border = BORDER
-        row[8].number_format = 'DD/MM/YYYY'
-        for idx in (6, 7, 10, 11, 12):
+        row[9].number_format = 'DD/MM/YYYY'
+        for idx in (6, 7, 8, 11, 12, 13):
             row[idx].number_format = '#,##0.00'
-        for idx in (13, 14):
+        for idx in (14, 15):
             row[idx].number_format = '+0.0"%";-0.0"%";0.0"%"'
-        row[14].fill = _var_fill(row[14].value)
-        row[16].number_format = '0.0"%"'
+        row[15].fill = _var_fill(row[15].value)
+        row[17].number_format = '0.0"%"'
 
-    widths = [7, 11, 42, 7, 7, 32, 15, 16, 16, 32, 15, 15, 15, 14, 14, 24, 14]
+    widths = [7, 11, 42, 7, 7, 32, 15, 15, 16, 16, 32, 15, 15, 15, 14, 14, 24, 14]
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(i)].width = w
     ws.freeze_panes = ws.cell(row=header_row + 1, column=1).coordinate

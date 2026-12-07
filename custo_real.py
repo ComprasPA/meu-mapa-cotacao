@@ -157,3 +157,28 @@ def cenarios(escolhas, p: Premissas):
                 "Fornecedores": len(usados), "Correção (R$)": correcao}
     return (total("Menor valor", "Nota (menor valor)", "Custo real (menor valor)"),
             total("Menor custo real", "Nota (menor custo)", "Custo real (menor custo)"))
+
+
+def premissas_do_estado(estado, fornecedores=()):
+    """Premissas a partir dos widgets da tela (st.session_state); sem widget, valem os padrões.
+
+    As chaves são as de ui_custo_real. Lido no começo da execução, antes de a seção ser
+    desenhada, para que a escolha do melhor fornecedor use as premissas já editadas.
+    """
+    p = Premissas()
+    p.aliquota_total = float(estado.get("cr_aliq", p.aliquota_total))
+    p.credito_simples_pct = float(estado.get("cr_simples", p.credito_simples_pct))
+    p.credito_mei_pct = float(estado.get("cr_mei", p.credito_mei_pct))
+    for nome, chave in (("Verde", "cr_r_verde"), ("Amarelo", "cr_r_amarelo"),
+                        ("Sem dados", "cr_r_semdados"), ("Vermelho", "cr_r_vermelho")):
+        p.risco_perda[nome] = float(estado.get(chave, p.risco_perda[nome]))
+    for forn in fornecedores:
+        p.custo_correcao[forn] = float(estado.get(f"cr_corr_{forn}", 0.0))
+    return p
+
+
+def custo_unitario(cotacoes, fichas, p: Premissas):
+    """Custo real por unidade de cada cotação (mesmo índice de `cotacoes`): é o 'preço menos crédito'."""
+    linhas = calcular_linhas(cotacoes, fichas, p)
+    qtd = linhas["Qtd"].where(linhas["Qtd"] > 0, 1.0)
+    return pd.Series((linhas["Custo real (R$)"] / qtd).to_numpy(), index=cotacoes.index)

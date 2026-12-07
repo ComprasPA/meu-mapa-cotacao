@@ -25,6 +25,7 @@ from logica_cotacao import (
     gerar_excel,
 )
 from fornecedores_situacao import icone as icone_semaforo
+import custo_real
 from ui_custo_real import secao_custo_real
 from ui_fornecedores import fichas_dos_fornecedores, secao_fornecedores
 from ui_tributos import secao_tributos
@@ -621,7 +622,24 @@ if numero_cotacao:
 # cotação por item, calcular variação vs. último/médio, montar a
 # "Observação") não depende de st.* — vive em processar_mapa_cotacao()
 # (logica_cotacao.py) para poder ser testado sem Streamlit.
-df_final, aviso_valores_estranhos = processar_mapa_cotacao(cotacao, base_precos)
+def _custo_unitario_para_escolha(df):
+    """Custo real por unidade de cada proposta (preço menos crédito de IBS/CBS) — critério do
+    melhor preço. Volta ao valor cotado se o usuário escolheu o menor valor ou se o regime e o
+    semáforo dos fornecedores não puderam ser lidos (sem eles o crédito não é estimável)."""
+    valor = df['Valor Cotado (R$)']
+    if st.session_state.get("cr_criterio", "Custo real") != "Custo real":
+        return valor
+    try:
+        nomes = list(df['Fornecedor Cotado'].astype(str).unique())
+        fichas, _ = fichas_dos_fornecedores(nomes, obter_client_gspread(), FILE_ID)
+        if not fichas:
+            return valor
+        return custo_real.custo_unitario(df, fichas, custo_real.premissas_do_estado(st.session_state, nomes))
+    except Exception:
+        return valor
+
+
+df_final, aviso_valores_estranhos = processar_mapa_cotacao(cotacao, base_precos, _custo_unitario_para_escolha)
 
 if not df_final.empty:
     st.subheader("📋 Mapa de Cotação Consolidado & Comparativo Histórico")
@@ -647,7 +665,7 @@ if not df_final.empty:
     # maior/menor preço, faixa de variação %), e a formatação em R$/%% fica
     # só na exibição, via valueFormatter.
     # ==========================================================================
-    colunas_moeda = ['Valor Cotado (R$)', 'Último Preço Pago (R$)', 'Preço Médio (R$)',
+    colunas_moeda = ['Valor Cotado (R$)', 'Custo Real (R$)', 'Último Preço Pago (R$)', 'Preço Médio (R$)',
                       'Preço Mín. Histórico (R$)', 'Preço Máx. Histórico (R$)']
     colunas_pct = ['Var. vs Último (%)', 'Var. vs Médio (%)']
     coluna_representatividade = 'Representatividade (%)'
@@ -806,36 +824,43 @@ if not df_final.empty:
     st.markdown("---")
     st.subheader("💰 Espelho do Pedido por Fornecedor")
     st.caption(
-        "Se você fechar com a melhor cotação de cada item, é assim que o pedido fica dividido "
-        "entre os fornecedores — itens, quantidades, preço unitário e total de cada um."
+        "Se você fechar com a melhor cotação de cada item (o menor custo real: preço menos crédito de "
+        "IBS/CBS), é assim que o pedido fica dividido entre os fornecedores — itens, quantidades, "
+        "preço unitário e total de cada um."
     )
 
     df_pedido = df_final.copy()
     df_pedido['Preço Total (R$)'] = df_pedido['Qtd'] * df_pedido['Valor Cotado (R$)']
+    df_pedido['Custo Real Total (R$)'] = df_pedido['Qtd'] * df_pedido['Custo Real (R$)']
 
     resumo_fornecedores = (
-        df_pedido.groupby('Fornecedor Cotado')['Preço Total (R$)']
-        .agg(['count', 'sum'])
-        .rename(columns={'count': 'Itens', 'sum': 'Valor Total'})
+        df_pedido.groupby('Fornecedor Cotado')
+        .agg(Itens=('Preço Total (R$)', 'count'), **{'Valor Total': ('Preço Total (R$)', 'sum'),
+                                                      'Custo Real': ('Custo Real Total (R$)', 'sum')})
         .sort_values('Valor Total', ascending=False)
     )
 
-    st.metric("Custo Total da Compra (melhor cotação por item)",
-              formatar_brl(df_pedido['Preço Total (R$)'].sum()))
+    m_nota, m_real = st.columns(2)
+    m_nota.metric("Custo Total da Compra (total das notas)", formatar_brl(df_pedido['Preço Total (R$)'].sum()))
+    m_real.metric("Custo real (nota − crédito IBS/CBS + risco)",
+                  formatar_brl(df_pedido['Custo Real Total (R$)'].sum()),
+                  help="Critério do melhor preço: o fornecedor de cada item é o de menor custo real.")
 
     for fornecedor, linha in resumo_fornecedores.iterrows():
         with st.expander(
             f"{icone_semaforo(fichas_forn, fornecedor)} {fornecedor} — {int(linha['Itens'])} item(ns) — "
-            f"{formatar_brl(linha['Valor Total'])}"
+            f"nota {formatar_brl(linha['Valor Total'])} · custo real {formatar_brl(linha['Custo Real'])}"
         ):
             itens_forn = df_pedido.loc[
                 df_pedido['Fornecedor Cotado'] == fornecedor,
-                ['Item', 'Código', 'Descrição', 'Qtd', 'Valor Cotado (R$)', 'Preço Total (R$)']
+                ['Item', 'Código', 'Descrição', 'Qtd', 'Valor Cotado (R$)', 'Custo Real (R$)',
+                 'Preço Total (R$)', 'Custo Real Total (R$)']
             ].copy()
-            itens_forn['Valor Cotado (R$)'] = itens_forn['Valor Cotado (R$)'].apply(formatar_brl)
-            itens_forn['Preço Total (R$)'] = itens_forn['Preço Total (R$)'].apply(formatar_brl)
+            for col_brl in ('Valor Cotado (R$)', 'Custo Real (R$)', 'Preço Total (R$)', 'Custo Real Total (R$)'):
+                itens_forn[col_brl] = itens_forn[col_brl].apply(formatar_brl)
             st.table(itens_forn.set_index('Item'))
-            st.markdown(f"**Total {fornecedor}: {formatar_brl(linha['Valor Total'])}**")
+            st.markdown(f"**Total {fornecedor}: nota {formatar_brl(linha['Valor Total'])} · "
+                        f"custo real {formatar_brl(linha['Custo Real'])}**")
 
     secao_tributos(df_final)
 elif uploaded_cot is not None:

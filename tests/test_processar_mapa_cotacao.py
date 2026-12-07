@@ -413,3 +413,39 @@ def test_guarda_todas_as_cotacoes_alem_da_mais_barata():
     todas = df_final.attrs['cotacoes_todas']
     assert sorted(todas['Fornecedor Cotado']) == ['A', 'B', 'C']
     assert set(todas.columns) >= {'Item', 'Código', 'Qtd', 'Valor Cotado (R$)', 'Fornecedor Cotado'}
+
+
+def _cotacao_tres_propostas():
+    # valor = total da nota por unidade (qtd 1), como no exemplo da área de compras
+    return pd.DataFrame({
+        'Item': ['1', '1', '1'], 'Código': ['100', '100', '100'], 'Descrição': ['Serviço'] * 3,
+        'Qtd': [1, 1, 1], 'Fornecedor': ['A', 'B', 'C'], 'Valor Unitário': ['126500,00', '112000,00', '121440,00'],
+    })
+
+
+def _custo_do_exemplo(df):
+    import custo_real as cr
+    p = cr.Premissas()
+    p.risco_perda['Amarelo'] = 20.0
+    p.custo_correcao = {'C': 1500.0}
+    fichas = {'A': {'Regime': 'Lucro Real', 'Semáforo': 'Verde'},
+              'B': {'Regime': 'Simples Nacional', 'Semáforo': 'Verde'},
+              'C': {'Regime': 'Lucro Presumido', 'Semáforo': 'Amarelo'}}
+    return cr.custo_unitario(df, fichas, p)
+
+
+def test_sem_funcao_de_custo_a_melhor_cotacao_e_o_menor_valor():
+    df_final, _ = processar_mapa_cotacao(_cotacao_tres_propostas(), _base_precos([]))
+    linha = df_final.iloc[0]
+    assert linha['Fornecedor Cotado'] == 'B'
+    assert linha['Custo Real (R$)'] == pytest.approx(112000.0)  # sem crédito conhecido = o próprio valor
+
+
+def test_com_funcao_de_custo_a_melhor_cotacao_e_o_menor_custo_real():
+    df_final, _ = processar_mapa_cotacao(_cotacao_tres_propostas(), _base_precos([]), _custo_do_exemplo)
+    linha = df_final.iloc[0]
+    assert linha['Fornecedor Cotado'] == 'A'          # nota mais cara, mas crédito integral
+    assert linha['Valor Cotado (R$)'] == pytest.approx(126500.0)
+    assert linha['Custo Real (R$)'] == pytest.approx(100000.0)
+    todas = df_final.attrs['cotacoes_todas']
+    assert sorted(todas['Fornecedor Cotado']) == ['A', 'B', 'C']
