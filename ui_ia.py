@@ -77,6 +77,7 @@ def secao_ia(cotacoes, fichas):
     if resultado:
         if resultado["assinatura"] != assinatura:
             st.warning("Os dados ou as premissas mudaram desde esta análise. Clique em “Analisar com IA” para atualizar.")
-        st.markdown(resultado["texto"])
+        # "$" duplo vira fórmula LaTeX no Streamlit e estraga os valores em R$
+        st.markdown(resultado["texto"].replace("\\$", "$").replace("$", "\\$"))
         st.caption(f"Modelo: {resultado['modelo']} · {resultado['tokens_entrada']:,} tokens de entrada, "
                    f"{resultado['tokens_saida']:,} de saída. Análise de apoio, não substitui o parecer tributário.")
