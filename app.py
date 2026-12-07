@@ -135,6 +135,17 @@ def gerar_css(tema: str) -> str:
     div[data-baseweb="modal"], div.stDialog {{
         display: none !important;
     }}
+    /* Popovers (Carregar, Leitura da IA): sem isto o botão e a janela seguem o tema do sistema
+       operacional e ficam pretos no tema claro (ou brancos no escuro). */
+    div[data-testid="stPopoverBody"] {{
+        background-color: {t['expander_bg']} !important;
+        border: 1px solid {t['expander_border']} !important;
+        color: {t['body_text']} !important;
+    }}
+    div[data-testid="stPopoverBody"] section[data-testid="stFileUploaderDropzone"] {{
+        background-color: {t['input_bg']} !important;
+    }}
+    button[data-testid="stPopoverButton"],
     button[data-testid^="stBaseButton"] {{
         background-color: {t['expander_header_bg']} !important;
         border: 1px solid {t['expander_border']} !important;
@@ -143,6 +154,7 @@ def gerar_css(tema: str) -> str:
         font-weight: 600 !important;
         box-shadow: 0 1px 2px rgba(28,36,32,.08) !important;
     }}
+    button[data-testid="stPopoverButton"]:hover,
     button[data-testid^="stBaseButton"]:hover {{
         border-color: {t['verde']} !important;
         color: {t['verde']} !important;
