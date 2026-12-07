@@ -100,6 +100,23 @@ def _indice_situacao(situacao):
     return por_cnpj, por_nome
 
 
+UFS = {"AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB", "PE", "PI",
+       "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO"}
+
+
+def uf_do_endereco(endereco):
+    """UF do fornecedor a partir do endereço do cadastro ('' se não der para identificar).
+
+    Procura a sigla de duas letras mais perto do fim do texto (ignora CEP e país), por exemplo
+    'RUA X, 10, CENTRO, MANAUS - AM, 69000-000' -> 'AM'.
+    """
+    texto = str(endereco or "").upper()
+    for sigla in reversed(re.findall(r"(?<![A-Z0-9])([A-Z]{2})(?![A-Z0-9])", texto)):
+        if sigla in UFS:
+            return sigla
+    return ""
+
+
 def montar_fichas(nomes, cadastro, situacao):
     """Uma ficha por fornecedor da cotação, na ordem recebida.
 
@@ -144,6 +161,7 @@ def montar_fichas(nomes, cadastro, situacao):
             "Vendedor": str(cad.get("VENDEDOR", "")).strip() if cad is not None else "",
             "E-mail": str(cad.get("EMAIL", "")).strip() if cad is not None else "",
             "Telefone fixo": str(cad.get("TELEFONE_FIXO", "")).strip() if cad is not None else "",
+            "UF": uf_do_endereco(cad.get("ENDERECO", "")) if cad is not None else "",
         })
     return fichas
 

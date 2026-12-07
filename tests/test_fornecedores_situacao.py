@@ -78,3 +78,12 @@ def test_bases_vazias_nao_quebram():
 def test_icone_por_nome():
     fichas = {"X": {"Semáforo": "Vermelho"}}
     assert fs.icone(fichas, "X") == "🔴" and fs.icone(fichas, "Y") == "⚪"
+
+
+def test_uf_do_endereco():
+    from fornecedores_situacao import uf_do_endereco
+    assert uf_do_endereco("RUA X, 10, CENTRO, MANAUS - AM, 69000-000") == "AM"
+    assert uf_do_endereco("AV. PAULISTA 1000 SAO PAULO/SP 01310-100") == "SP"
+    assert uf_do_endereco("Rua das Flores, 5 - Belém - PA") == "PA"
+    assert uf_do_endereco("") == "" and uf_do_endereco(None) == ""
+    assert uf_do_endereco("RUA DE SEM UF 10") == ""

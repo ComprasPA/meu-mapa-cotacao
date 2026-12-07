@@ -28,6 +28,7 @@ from fornecedores_situacao import icone as icone_semaforo
 import custo_real
 from ui_custo_real import secao_custo_real
 from ui_fornecedores import fichas_dos_fornecedores, secao_fornecedores
+from ui_ia import secao_ia
 from ui_tributos import secao_tributos
 
 # ==============================================================================
@@ -820,6 +821,7 @@ if not df_final.empty:
         fichas_forn, erro_forn = {}, f"{type(e).__name__}: {e}"
     secao_fornecedores(fichas_forn, erro_forn)
     secao_custo_real(cotacoes_todas, fichas_forn)
+    secao_ia(cotacoes_todas, fichas_forn)
 
     st.markdown("---")
     st.subheader("💰 Espelho do Pedido por Fornecedor")

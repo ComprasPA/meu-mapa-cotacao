@@ -1,0 +1,175 @@
+import json
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
+
+import custo_real as cr
+import ia_analise as ia
+
+
+def _cotacoes():
+    return pd.DataFrame([
+        {"Item": "1", "Código": "S1", "Descrição": "Serviço", "Qtd": 1.0, "Fornecedor Cotado": "A", "Valor Cotado (R$)": 126500.0},
+        {"Item": "1", "Código": "S1", "Descrição": "Serviço", "Qtd": 1.0, "Fornecedor Cotado": "B", "Valor Cotado (R$)": 112000.0},
+    ])
+
+
+def _fichas():
+    return {
+        "A": {"Regime": "Lucro Real", "Semáforo": "Verde", "UF": "SP", "CNPJ": "11.222.333/0001-44",
+              "E-mail": "a@a.com", "Contato": "(92) 99999-0000", "Motivo": "tudo certo"},
+        "B": {"Regime": "Simples Nacional", "Semáforo": "Amarelo", "UF": "AM", "CNPJ": "55.666.777/0001-88",
+              "E-mail": "b@b.com", "Contato": "(92) 98888-0000", "Motivo": "CND pendente"},
+    }
+
+
+def _calculo():
+    p = cr.Premissas()
+    linhas = cr.calcular_linhas(_cotacoes(), _fichas(), p)
+    resumo = cr.resumo_por_fornecedor(linhas, p)
+    escolhas = cr.escolha_por_item(linhas)
+    por_valor, por_custo = cr.cenarios(escolhas, p)
+    return p, resumo, escolhas, por_valor, por_custo
+
+
+def _payload():
+    p, resumo, escolhas, por_valor, por_custo = _calculo()
+    return ia.montar_payload(resumo, escolhas, por_valor, por_custo, p, _fichas())
+
+
+def test_payload_traz_numeros_do_calculo_e_a_uf():
+    pl = _payload()
+    a = next(f for f in pl["fornecedores"] if f["fornecedor"] == "A")
+    assert a["uf_origem"] == "SP" and a["regime"] == cr.REGULAR
+    assert a["custo_real_rs"] == pytest.approx(100000.0) and a["credito_aproveitavel_rs"] == pytest.approx(26500.0)
+    assert pl["cenario_menor_custo_real"]["Custo real (R$)"] == pytest.approx(100000.0)
+    assert pl["itens_em_que_o_fornecedor_muda"] == 1
+    assert pl["comprador"]["Inscrição na Suframa"].startswith("sim")
+
+
+def test_payload_nao_leva_dados_pessoais_nem_cnpj():
+    texto = ia.montar_mensagem(_payload(), "frete CIF")
+    for proibido in ("11.222.333", "55.666.777", "a@a.com", "b@b.com", "99999-0000", "98888-0000"):
+        assert proibido not in texto
+    assert "frete CIF" in texto and "Parente" not in texto
+
+
+def test_payload_serializa_em_json():
+    json.dumps(_payload(), ensure_ascii=False)
+
+
+def test_payload_limita_os_itens_enviados():
+    n = ia.MAX_ITENS_ENVIADOS + 10
+    esc = pd.DataFrame([{
+        "Item": str(i), "Descrição": "x", "Menor valor": "A", "Menor custo real": "B", "Muda o fornecedor": True,
+        "Economia (R$)": float(i)} for i in range(n)])
+    p, resumo, _, por_valor, por_custo = _calculo()
+    pl = ia.montar_payload(resumo, esc, por_valor, por_custo, p, _fichas())
+    assert len(pl["itens_que_mais_mudam"]) == ia.MAX_ITENS_ENVIADOS
+    assert pl["itens_em_que_o_fornecedor_muda"] == n
+    assert pl["itens_que_mais_mudam"][0]["economia_rs"] == float(n - 1)  # maiores economias primeiro
+
+
+def test_configuracao_le_raiz_e_secao_e_usa_modelo_padrao():
+    assert ia.configuracao({"ANTHROPIC_API_KEY": " sk-x "}) == ("sk-x", ia.MODELO_PADRAO)
+    assert ia.configuracao({"ANTHROPIC_API_KEY": "k", "ANTHROPIC_MODEL": "claude-sonnet-5-5"}) == ("k", "claude-sonnet-5-5")
+    assert ia.configuracao({"anthropic": {"api_key": "k2", "model": "m"}}) == ("k2", "m")
+    assert ia.configuracao({}) == ("", ia.MODELO_PADRAO)
+
+
+def test_configuracao_sem_arquivo_de_secrets_nao_quebra():
+    class SemSecrets:
+        def __contains__(self, _):
+            raise FileNotFoundError("sem secrets.toml")
+    assert ia.configuracao(SemSecrets()) == ("", ia.MODELO_PADRAO)
+
+
+def test_uf_fora_do_am():
+    assert ia.uf_fora_do_am(_fichas()) == ["A"]
+    assert ia.uf_fora_do_am({}) == []
+    assert ia.uf_fora_do_am({"X": {"UF": ""}}) == []
+
+
+class _ClienteFalso:
+    def __init__(self, resposta=None, erro=None):
+        self.chamadas = []
+        self._resposta, self._erro = resposta, erro
+        self.beta = SimpleNamespace(messages=SimpleNamespace(stream=self._stream))
+
+    def _stream(self, **kwargs):
+        self.chamadas.append(kwargs)
+        if self._erro:
+            raise self._erro
+        resposta = self._resposta
+
+        class Fluxo:
+            def __enter__(self_):
+                return self_
+
+            def __exit__(self_, *a):
+                return False
+
+            def get_final_message(self_):
+                return resposta
+        return Fluxo()
+
+
+def _resposta(texto="## Resumo executivo\nA vence.", stop="end_turn"):
+    return SimpleNamespace(
+        content=[SimpleNamespace(type="thinking", thinking=""), SimpleNamespace(type="text", text=texto)],
+        stop_reason=stop, model="claude-opus-5-5",
+        usage=SimpleNamespace(input_tokens=1200, output_tokens=450))
+
+
+def test_analisar_devolve_texto_e_usa_a_configuracao_esperada():
+    cli = _ClienteFalso(_resposta())
+    r = ia.analisar(_payload(), "obs", "chave", ia.MODELO_PADRAO, cliente=cli)
+    assert r["texto"].startswith("## Resumo executivo") and r["tokens_saida"] == 450
+    k = cli.chamadas[0]
+    assert k["model"] == "claude-opus-5-5" and k["thinking"] == {"type": "adaptive"}
+    assert k["system"] == ia.SYSTEM_PROMPT and k["messages"][0]["role"] == "user"
+    assert "obs" in k["messages"][0]["content"]
+    assert "temperature" not in k and "budget_tokens" not in str(k)
+
+
+def test_analisar_recusa_vira_erro_amigavel():
+    with pytest.raises(ia.ErroIA, match="recusou"):
+        ia.analisar(_payload(), "", "k", cliente=_ClienteFalso(_resposta(stop="refusal")))
+
+
+def test_analisar_sem_texto_vira_erro():
+    resp = _resposta()
+    resp.content = [SimpleNamespace(type="thinking", thinking="")]
+    with pytest.raises(ia.ErroIA, match="não devolveu texto"):
+        ia.analisar(_payload(), "", "k", cliente=_ClienteFalso(resp))
+
+
+def test_analisar_avisa_quando_a_resposta_foi_cortada():
+    r = ia.analisar(_payload(), "", "k", cliente=_ClienteFalso(_resposta(stop="max_tokens")))
+    assert "cortada" in r["texto"]
+
+
+def test_analisar_traduz_erros_da_api():
+    import anthropic
+    import httpx2
+    req = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+
+    def resp(status):
+        return httpx2.Response(status, request=req, json={"error": {"type": "x", "message": "m"}})
+
+    casos = [
+        (anthropic.AuthenticationError("m", response=resp(401), body=None), "chave"),
+        (anthropic.RateLimitError("m", response=resp(429), body=None), "Limite"),
+        (anthropic.NotFoundError("m", response=resp(404), body=None), "Modelo não encontrado"),
+        (anthropic.APIConnectionError(request=req), "conexão"),
+        (anthropic.InternalServerError("m", response=resp(500), body=None), "500"),
+    ]
+    for erro, trecho in casos:
+        with pytest.raises(ia.ErroIA, match=trecho):
+            ia.analisar(_payload(), "", "k", cliente=_ClienteFalso(erro=erro))
+
+
+def test_prompt_nao_trata_a_zfm_como_certeza():
+    assert "HIPÓTESES A VALIDAR" in ia.SYSTEM_PROMPT
+    assert "não vende" in ia.SYSTEM_PROMPT and "Suframa" in ia.SYSTEM_PROMPT
