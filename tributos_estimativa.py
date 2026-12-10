@@ -13,10 +13,18 @@ ALIQUOTAS_2026 = {"cbs": Decimal("0.9"), "ibs_uf": Decimal("0.1"), "ibs_mun": De
 CENTAVO = Decimal("0.01")
 
 
+# IBS de 2027 e 2028 (LC 214/2025, art. 344): 0,05% estadual + 0,05% municipal. A CBS é a alíquota de referência
+# fixada por resolução do Senado menos 0,1 ponto percentual (art. 347): não está na lei, o usuário informa.
+ALIQUOTAS_2027_2028 = {"cbs": Decimal("0"), "ibs_uf": Decimal("0.05"), "ibs_mun": Decimal("0.05")}
+
+
 def aliquotas_padrao(ano):
-    """Referência de 2026; de 2027 em diante não há tabela: zeradas até o usuário informar."""
+    """2026: CBS 0,9% e IBS 0,1% (arts. 343 e 346). 2027-2028: IBS 0,05% + 0,05% (art. 344) e CBS a informar.
+    De 2029 em diante o IBS sobe por etapas conforme resolução do Senado: zeradas até o usuário informar."""
     if ano <= 2026:
         return dict(ALIQUOTAS_2026)
+    if ano <= 2028:
+        return dict(ALIQUOTAS_2027_2028)
     return {"cbs": Decimal("0"), "ibs_uf": Decimal("0"), "ibs_mun": Decimal("0")}
 
 

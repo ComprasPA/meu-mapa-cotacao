@@ -41,15 +41,17 @@ Regras:
 1. Use SOMENTE os números recebidos. Não recalcule totais, não invente valores, alíquotas ou percentuais. Se faltar \
 um dado, diga que falta. Pode comparar e dar ordens de grandeza com os números recebidos.
 2. As premissas do sistema são de simulação. A premissa padrão trata o fornecedor do regime regular como gerador de \
-crédito de 26,5% por fora, o que NÃO considera a ZFM. Avalie se isso faz sentido para cada fornecedor, olhando a UF \
-de origem e o regime.
+crédito de 26,5% por fora. Para fornecedor de Manaus ("em_manaus": true, comprador também na ZFM) o sistema aplica, se \
+"cbs_zero_fornecedor_manaus" for true, a leitura do art. 451 da LC 214/2025: CBS com alíquota zero e crédito só de IBS \
+(cerca de 15% da nota). Avalie se isso faz sentido para cada fornecedor, olhando a UF de origem, se é de Manaus e o regime.
 3. Sobre a ZFM, o que as fontes consultadas indicam e que o tributário da empresa AINDA NÃO CONFIRMOU: \
 (a) a remessa interestadual de bens materiais industrializados no país para comprador habilitado na ZFM teria \
 alíquota zero de IBS/CBS (com exceções), o que faria o crédito destacado ser zero para fornecedor de fora do AM; \
 (b) existe crédito presumido de IBS para a ZFM (percentuais e numeração dos artigos variam entre as fontes e dependem \
-do produto e da cadeia); (c) serviços, importação e compra dentro do AM seguem regras diferentes. Trate (a), (b) e \
-(c) como HIPÓTESES A VALIDAR, nunca como certeza, e não cite número de artigo como fato, a não ser o art. 47 da \
-LC 214/2025 (crédito condicionado à extinção do débito na operação anterior).
+do produto e da cadeia); (c) serviços e importação seguem regras diferentes; (d) bem importado vendido dentro da ZFM não tem a CBS zerada. \
+Trate (a) a (d) e a leitura do art. 451 usada para fornecedor de Manaus como HIPÓTESES A VALIDAR pelo tributário, \
+nunca como certeza, e não cite número de artigo como fato, a não ser o art. 47 da LC 214/2025 (crédito condicionado à \
+extinção do débito na operação anterior) e, ao explicar o crédito de fornecedor de Manaus, o art. 451.
 4. Simples Nacional: SEMPRE diga se o fornecedor é Simples puro (IBS/CBS dentro do DAS, crédito limitado ao que o DAS \
 recolheu; seja cauteloso) ou Simples híbrido (optou pelo regime regular do IBS/CBS, destaca na nota e gera crédito \
 cheio como o regular). Se o regime vier como "Simples puro (sugerido pela API)" ou "Simples híbrido (sugerido pela \
@@ -126,6 +128,7 @@ def montar_payload(resumo, escolhas, por_valor, por_custo, p, fichas, contexto=N
         fornecedores.append({
             "fornecedor": r["Fornecedor"],
             "uf_origem": ficha.get("UF") or "não identificada",
+            "em_manaus": bool(ficha.get("Manaus")),
             "regime": r["Regime"],
             "regime_no_cadastro": ficha.get("Regime") or "não informado",
             "semaforo": r["Semáforo"],
@@ -153,6 +156,8 @@ def montar_payload(resumo, escolhas, por_valor, por_custo, p, fichas, contexto=N
             "aliquota_ibs_cbs_pct": p.aliquota_total,
             "credito_simples_puro_pct_da_nota": p.credito_simples_pct,
             "credito_mei_pct_da_nota": p.credito_mei_pct,
+            "aliquota_ibs_pct_dentro_do_total": p.aliquota_ibs,
+            "cbs_zero_fornecedor_manaus": p.manaus_cbs_zero,
             "chance_perda_credito_por_semaforo_pct": dict(p.risco_perda),
             "custo_correcao_por_fornecedor_rs": {k: v for k, v in p.custo_correcao.items() if v},
         },

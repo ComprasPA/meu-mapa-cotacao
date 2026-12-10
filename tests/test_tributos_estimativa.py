@@ -16,9 +16,14 @@ def _df():
     ])
 
 
-def test_aliquotas_padrao_2026_e_zeradas_de_2027_em_diante():
+def test_aliquotas_padrao_2026_2027_2028_e_depois():
+    # 2026 (LC 214, arts. 343 e 346): CBS 0,9% e IBS 0,1% (estadual)
     assert te.aliquotas_padrao(2026) == {"cbs": Decimal("0.9"), "ibs_uf": Decimal("0.1"), "ibs_mun": Decimal("0")}
-    assert all(v == 0 for v in te.aliquotas_padrao(2027).values())
+    # 2027 e 2028 (art. 344): IBS 0,05% estadual + 0,05% municipal; a CBS depende do Senado (art. 347): fica a informar
+    for ano in (2027, 2028):
+        assert te.aliquotas_padrao(ano) == {"cbs": Decimal("0"), "ibs_uf": Decimal("0.05"), "ibs_mun": Decimal("0.05")}
+    # 2029 em diante: o IBS sobe por etapas via resolução do Senado, nada é presumido
+    assert all(v == 0 for v in te.aliquotas_padrao(2029).values())
 
 
 def test_calcula_cbs_e_ibs_sobre_valor_cotado_vezes_qtd():

@@ -77,11 +77,16 @@ def secao_tributos(df_final):
 
     nominais = None
     if data_fg.year >= 2027:
-        st.warning("A partir de 2027 a calculadora não tem as alíquotas: informe as nominais (%).")
+        st.warning("A partir de 2027 a calculadora não tem as alíquotas: informe as nominais (%). Em 2027 e 2028 o IBS "
+                   "é 0,05% estadual + 0,05% municipal (LC 214/2025, art. 344) e a CBS é a referência do Senado "
+                   "menos 0,1 ponto percentual (art. 347).")
+        ibs_padrao = 0.05 if data_fg.year <= 2028 else 0.0
         n1, n2, n3 = st.columns(3)
-        nominais = {"cbs": n1.number_input("CBS (%)", min_value=0.0, step=0.1, key="rtc_n_cbs"),
-                    "ibsEstadual": n2.number_input("IBS estadual (%)", min_value=0.0, step=0.01, key="rtc_n_uf"),
-                    "ibsMunicipal": n3.number_input("IBS municipal (%)", min_value=0.0, step=0.01, key="rtc_n_mun")}
+        nominais = {"cbs": n1.number_input("CBS (%)", min_value=0.0, step=0.1, key=f"rtc_n_cbs_{data_fg.year}"),
+                    "ibsEstadual": n2.number_input("IBS estadual (%)", min_value=0.0, step=0.01, value=ibs_padrao,
+                                                   key=f"rtc_n_uf_{data_fg.year}"),
+                    "ibsMunicipal": n3.number_input("IBS municipal (%)", min_value=0.0, step=0.01, value=ibs_padrao,
+                                                    key=f"rtc_n_mun_{data_fg.year}")}
 
     linhas, posicoes, sem_ncm = tributos_mapa.preparar_linhas(df_final, ncm_map)
     params = (uf, municipio, data_fg.isoformat(), cst, cclasstrib, nominais)
@@ -146,12 +151,16 @@ def _secao_estimativa(df_final):
 
     data_fg = st.date_input("Data do fato gerador", value=datetime.date.today(), key="est_data")
     padrao = tributos_estimativa.aliquotas_padrao(data_fg.year)
-    if data_fg.year >= 2027:
-        st.warning("A partir de 2027 não há alíquotas de referência: informe as nominais (%).")
+    if data_fg.year <= 2026:
+        st.caption("Alíquotas de 2026 (LC 214/2025, arts. 343 e 346): CBS 0,9% e IBS 0,1%.")
+    elif data_fg.year <= 2028:
+        st.warning("2027 e 2028: o IBS é 0,05% estadual + 0,05% municipal (LC 214/2025, art. 344). A CBS é a alíquota de "
+                   "referência fixada pelo Senado menos 0,1 ponto percentual (art. 347): informe a CBS.")
     else:
-        st.caption("Alíquotas de referência de 2026 (LC 214/2025): CBS 0,9% e IBS 0,1%.")
+        st.warning("De 2029 em diante o IBS sobe por etapas e a alíquota de referência vem de resolução do Senado: "
+                   "informe as nominais (%).")
     c1, c2, c3 = st.columns(3)
-    chave = data_fg.year >= 2027  # muda a chave ao cruzar 2027 para recarregar o padrão
+    chave = data_fg.year  # muda a chave ao trocar de ano para recarregar o padrão
     aliquotas = {
         "cbs": c1.number_input("CBS (%)", min_value=0.0, step=0.1, value=float(padrao["cbs"]),
                                key=f"est_cbs_{chave}"),
@@ -207,7 +216,7 @@ def _mostrar_resultado(df_final, posicoes, linhas, resultado, data_fg):
             "diferente (alíquota reduzida, isenção) precisa de ajuste.\n"
             "- Itens com Imposto Seletivo (issue #22) e combinações CST x cClassTrib inválidas "
             "(issue #23) podem sair com imposto zerado sem erro.\n"
-            "- A partir de 2027 as alíquotas nominais vêm de você; o resultado é simulado.\n"
+            "- A partir de 2027 as alíquotas nominais vêm de você (IBS de 2027 e 2028: 0,05% + 0,05%); o resultado é simulado.\n"
             f"- Calculadora RFB {resultado.versao_app} / banco {resultado.versao_db}.")
 
 

@@ -1,0 +1,111 @@
+"""Fornecedor de Manaus vendendo a comprador na ZFM: CBS com alíquota zero (art. 451 da LC 214/2025),
+crédito só de IBS. Leitura do texto da lei, premissa editável."""
+import pandas as pd
+import pytest
+
+import custo_real as cr
+import ia_analise as ia
+from fornecedores_situacao import em_manaus
+
+
+def _cotacoes():
+    return pd.DataFrame({
+        "Item": ["0001", "0001", "0002", "0002"], "Código": ["C1", "C1", "C2", "C2"], "Descrição": ["a", "a", "b", "b"],
+        "Qtd": [10.0, 10.0, 5.0, 5.0], "Valor Cotado (R$)": [100.0, 100.0, 200.0, 200.0],
+        "Fornecedor Cotado": ["LOCAL", "FORA", "LOCAL", "FORA"],
+    })
+
+
+def _fichas(manaus=True):
+    base = {"Regime": "Lucro Real", "Semáforo": "Verde"}
+    return {"LOCAL": {**base, "UF": "AM", "Manaus": manaus}, "FORA": {**base, "UF": "SP"}}
+
+
+def test_em_manaus_reconhece_endereco():
+    assert em_manaus("RUA X, 10, CENTRO, MANAUS - AM, 69000-000")
+    assert em_manaus("Av. Djalma Batista, Chapada, Manaus/AM")
+    assert not em_manaus("RUA X, 10, PARINTINS - AM")                  # AM, mas fora de Manaus
+    assert not em_manaus("AV PAULISTA 1000 SAO PAULO/SP")
+    assert not em_manaus("") and not em_manaus(None)
+    assert not em_manaus("MANAUS, CEARA - CE")                         # nome parecido em outra UF
+
+
+def test_credito_so_de_ibs_para_fornecedor_de_manaus():
+    p = cr.Premissas()                                                 # 26,5% total, IBS 17,7%, Manaus CBS zero ligado
+    destacado, credito = cr.credito_da_nota(1000.0, cr.REGULAR, p, na_zfm=True)
+    assert destacado == pytest.approx(1000 * 17.7 / 117.7) and credito == destacado    # ≈ 15,04% da nota
+    _, cheio = cr.credito_da_nota(1000.0, cr.REGULAR, p, na_zfm=False)
+    assert cheio == pytest.approx(1000 * 26.5 / 126.5)                                 # ≈ 20,95%
+    assert credito < cheio
+
+
+def test_premissa_desligada_volta_ao_credito_cheio():
+    p = cr.Premissas(manaus_cbs_zero=False)
+    _, credito = cr.credito_da_nota(1000.0, cr.REGULAR, p, na_zfm=True)
+    assert credito == pytest.approx(1000 * 26.5 / 126.5)
+
+
+def test_simples_puro_e_mei_nao_mudam_em_manaus():
+    p = cr.Premissas()
+    assert cr.credito_da_nota(1000.0, cr.SIMPLES_PURO, p, na_zfm=True)[1] == pytest.approx(60.0)
+    assert cr.credito_da_nota(1000.0, cr.MEI, p, na_zfm=True)[1] == 0.0
+    # híbrido destaca IBS/CBS como o regular: em Manaus também fica só com o IBS
+    assert cr.credito_da_nota(1000.0, cr.SIMPLES_HIBRIDO, p, na_zfm=True)[1] == pytest.approx(1000 * 17.7 / 117.7)
+
+
+def test_ibs_maior_que_o_total_nao_passa_do_total():
+    p = cr.Premissas(aliquota_total=10.0, aliquota_ibs=17.7)
+    assert cr.credito_da_nota(1000.0, cr.REGULAR, p, na_zfm=True)[1] == pytest.approx(1000 * 10 / 110)
+
+
+def test_calcular_linhas_usa_a_ficha_manaus_e_muda_a_escolha():
+    p = cr.Premissas()
+    linhas = cr.calcular_linhas(_cotacoes(), _fichas(), p)
+    local = linhas[linhas["Fornecedor"] == "LOCAL"]["Crédito aproveitável (R$)"].iloc[0]
+    fora = linhas[linhas["Fornecedor"] == "FORA"]["Crédito aproveitável (R$)"].iloc[0]
+    assert local == pytest.approx(1000 * 17.7 / 117.7) and fora == pytest.approx(1000 * 26.5 / 126.5)
+    # com preços iguais, o de fora (crédito cheio) vence os dois itens pelo custo real
+    escolhas = cr.escolha_por_item(linhas)
+    assert set(escolhas["Menor custo real"]) == {"FORA"}
+    # sem a marca de Manaus, o desempate volta à ordem original (os dois geram o mesmo crédito)
+    linhas2 = cr.calcular_linhas(_cotacoes(), _fichas(manaus=False), p)
+    c = linhas2.groupby("Fornecedor")["Crédito aproveitável (R$)"].sum()
+    assert c["LOCAL"] == pytest.approx(c["FORA"])
+
+
+def test_premissas_do_estado_le_os_novos_campos():
+    p = cr.premissas_do_estado({"cr_ibs": 18.0, "cr_manaus": False})
+    assert p.aliquota_ibs == 18.0 and p.manaus_cbs_zero is False
+    p2 = cr.premissas_do_estado({})
+    assert p2.aliquota_ibs == 17.7 and p2.manaus_cbs_zero is True
+
+
+def test_cenario_de_manaus_so_aparece_com_fornecedor_de_manaus():
+    nomes = [c["nome"] for c in cr.cenarios_de_sensibilidade(_cotacoes(), _fichas(), cr.Premissas())]
+    assert "Manaus sem CBS zero" in nomes
+    assert nomes.index("Manaus sem CBS zero") < nomes.index("Risco fiscal maior")
+    sem = [c["nome"] for c in cr.cenarios_de_sensibilidade(_cotacoes(), _fichas(manaus=False), cr.Premissas())]
+    assert not any("Manaus" in n for n in sem)
+    desligado = [c["nome"] for c in
+                 cr.cenarios_de_sensibilidade(_cotacoes(), _fichas(), cr.Premissas(manaus_cbs_zero=False))]
+    assert "Manaus com CBS zero" in desligado and "Manaus sem CBS zero" not in desligado
+
+
+def test_cenario_sem_cbs_zero_custa_menos_que_a_base():
+    cen = {c["nome"]: c for c in cr.cenarios_de_sensibilidade(_cotacoes(), _fichas(), cr.Premissas())}
+    assert cen["Manaus sem CBS zero"]["custo_real_rs"] <= cen["Base"]["custo_real_rs"]
+
+
+def test_payload_da_ia_informa_manaus_e_a_premissa():
+    p = cr.Premissas()
+    cot, fichas = _cotacoes(), _fichas()
+    linhas = cr.calcular_linhas(cot, fichas, p)
+    resumo = cr.resumo_por_fornecedor(linhas, p)
+    escolhas = cr.escolha_por_item(linhas)
+    por_valor, por_custo = cr.cenarios(escolhas, p)
+    pl = ia.montar_payload(resumo, escolhas, por_valor, por_custo, p, fichas)
+    por_nome = {f["fornecedor"]: f for f in pl["fornecedores"]}
+    assert por_nome["LOCAL"]["em_manaus"] is True and por_nome["FORA"]["em_manaus"] is False
+    assert pl["premissas"]["cbs_zero_fornecedor_manaus"] is True
+    assert pl["premissas"]["aliquota_ibs_pct_dentro_do_total"] == 17.7
+    assert "451" in ia.SYSTEM_PROMPT

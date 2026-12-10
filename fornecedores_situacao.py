@@ -117,6 +117,12 @@ def uf_do_endereco(endereco):
     return ""
 
 
+def em_manaus(endereco):
+    """True se o endereço do cadastro é de Manaus/AM (dentro da Zona Franca de Manaus, para fins de crédito)."""
+    texto = unicodedata.normalize("NFKD", str(endereco or "")).encode("ascii", "ignore").decode().upper()
+    return bool(re.search(r"(?<![A-Z])MANAUS(?![A-Z])", texto)) and uf_do_endereco(endereco) == "AM"
+
+
 def montar_fichas(nomes, cadastro, situacao):
     """Uma ficha por fornecedor da cotação, na ordem recebida.
 
@@ -162,6 +168,7 @@ def montar_fichas(nomes, cadastro, situacao):
             "E-mail": str(cad.get("EMAIL", "")).strip() if cad is not None else "",
             "Telefone fixo": str(cad.get("TELEFONE_FIXO", "")).strip() if cad is not None else "",
             "UF": uf_do_endereco(cad.get("ENDERECO", "")) if cad is not None else "",
+            "Manaus": em_manaus(cad.get("ENDERECO", "")) if cad is not None else False,
         })
     return fichas
 

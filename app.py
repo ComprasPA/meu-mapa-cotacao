@@ -914,6 +914,8 @@ if not df_final.empty:
             ficha = fichas_forn.get(fornecedor, {})
             regime = custo_real.regime_da_ficha(ficha)
             partes = [None if regime == custo_real.DESCONHECIDO else regime, ficha.get("UF") or None,
+                      "Manaus (CBS zero)" if (ficha.get("Manaus") and st.session_state.get("cr_manaus", True)
+                                              and regime not in custo_real.SIMPLES_VIA_DAS + (custo_real.MEI,)) else None,
                       f"{int(linha['Itens'])} item(ns)"]
             with _col, st.container(border=True):
                 st.markdown(f"**{icone_semaforo(fichas_forn, fornecedor)} {fornecedor}**")
@@ -928,9 +930,11 @@ if not df_final.empty:
     # Itens de cada fornecedor logo abaixo dos cartões (um bloco recolhível por fornecedor)
     st.markdown("**Itens por fornecedor**")
     for fornecedor, linha in _linhas_forn:
+        # "$" solto no título vira fórmula (dois "R$" na mesma linha): escapar o R$
         with st.expander(
-            f"{icone_semaforo(fichas_forn, fornecedor)} {fornecedor} — {int(linha['Itens'])} item(ns) — "
-            f"nota {formatar_brl(linha['Valor Total'])} · custo real {formatar_brl(linha['Custo Real'])}"
+            (f"{icone_semaforo(fichas_forn, fornecedor)} {fornecedor} — {int(linha['Itens'])} item(ns) — "
+             f"nota {formatar_brl(linha['Valor Total'])} · custo real {formatar_brl(linha['Custo Real'])}"
+             ).replace("$", "\\$")
         ):
             itens_forn = df_pedido.loc[
                 df_pedido['Fornecedor Cotado'] == fornecedor,

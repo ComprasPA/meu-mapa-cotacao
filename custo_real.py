@@ -46,6 +46,8 @@ class Premissas:
     aliquota_total: float = 26.5          # % de IBS + CBS sobre o preço (por fora)
     credito_simples_pct: float = 6.0      # % do valor da nota que o Simples gera de crédito
     credito_mei_pct: float = 0.0          # % do valor da nota que o MEI gera de crédito
+    aliquota_ibs: float = 17.7            # parte do IBS dentro da alíquota total (CBS = total - IBS)
+    manaus_cbs_zero: bool = True          # compra de fornecedor de Manaus (comprador na ZFM): CBS zerada, só crédito de IBS
     risco_perda: dict = field(default_factory=lambda: {
         "Verde": 0.0, "Amarelo": 5.0, "Sem dados": 10.0, "Vermelho": 100.0})  # % do crédito perdido
     custo_correcao: dict = field(default_factory=dict)  # {fornecedor: R$}
@@ -94,13 +96,18 @@ def regime_da_ficha(ficha):
     return regime
 
 
-def credito_da_nota(nota, regime, p: Premissas):
+def credito_da_nota(nota, regime, p: Premissas, na_zfm=False):
     """(IBS/CBS destacado na nota, crédito aproveitável antes do risco). Regime desconhecido = regular.
+
+    `na_zfm`: fornecedor estabelecido em Manaus vendendo a comprador na ZFM. Pelo art. 451 da LC 214/2025
+    a CBS tem alíquota zero nessa venda de bem de origem nacional e o IBS segue a regra geral: o destacado
+    (e o crédito) é só o do IBS (`p.aliquota_ibs`). Leitura do texto da lei, a validar com o tributário.
 
     Simples híbrido destaca o IBS/CBS na nota e gera crédito cheio, como o regular; o Simples puro
     (ou sem informação de puro/híbrido) só gera o percentual recolhido no DAS."""
     if regime in (REGULAR, DESCONHECIDO) + SIMPLES_HIBRIDOS:
-        destacado = nota * p.aliquota_total / (100 + p.aliquota_total)
+        aliquota = min(p.aliquota_ibs, p.aliquota_total) if (na_zfm and p.manaus_cbs_zero) else p.aliquota_total
+        destacado = nota * aliquota / (100 + aliquota)
         return destacado, destacado
     if regime in SIMPLES_VIA_DAS:
         return 0.0, nota * p.credito_simples_pct / 100
@@ -122,7 +129,7 @@ def calcular_linhas(cotacoes, fichas, p: Premissas):
         regime = regime_da_ficha(ficha)
         semaforo = ficha.get("Semáforo", "Sem dados")
         nota = float(row["Valor Cotado (R$)"]) * float(row["Qtd"])
-        destacado, credito = credito_da_nota(nota, regime, p)
+        destacado, credito = credito_da_nota(nota, regime, p, na_zfm=bool(ficha.get("Manaus")))
         uf = str(ficha.get("UF") or "")
         if p.credito_zero_fora_am and uf and uf != "AM" and regime in (REGULAR, DESCONHECIDO) + SIMPLES_HIBRIDOS:
             destacado, credito = 0.0, 0.0
@@ -233,10 +240,17 @@ def cenarios_de_sensibilidade(cotacoes, fichas, p: Premissas):
     fichas = fichas or {}
     risco = dict(p.risco_perda)
     ufs_fora = any(f.get("UF") and f["UF"] != "AM" for f in fichas.values())
+    ha_manaus = any(f.get("Manaus") for f in fichas.values())
     definicoes = [
         ("Base", "Premissas da tela", replace(p, risco_perda=risco)),
         ("Sem risco fiscal", "Favorável: todos os fornecedores mantêm o crédito (nenhuma perda esperada)",
          replace(p, risco_perda={k: 0.0 for k in risco})),
+        *(([("Manaus sem CBS zero", "Favorável: a CBS não é zerada nas compras de fornecedores de Manaus (por exemplo, "
+            "bem importado), então o crédito volta a ser o cheio (IBS + CBS)", replace(p, risco_perda=risco, manaus_cbs_zero=False))]
+           if p.manaus_cbs_zero else
+           [("Manaus com CBS zero", "Desfavorável: CBS com alíquota zero nas compras de fornecedores de Manaus "
+             "(art. 451 da LC 214/2025), então o crédito é só o do IBS", replace(p, risco_perda=risco, manaus_cbs_zero=True))])
+          if ha_manaus else []),
         ("Risco fiscal maior", "Desfavorável: chance de perder o crédito sobe para 25% (amarelo) e 50% (não avaliado)",
          replace(p, risco_perda={**risco, "Amarelo": max(risco.get("Amarelo", 0.0), 25.0),
                                  "Sem dados": max(risco.get("Sem dados", 0.0), 50.0)})),
@@ -267,6 +281,8 @@ def premissas_do_estado(estado, fornecedores=()):
     p.aliquota_total = float(estado.get("cr_aliq", p.aliquota_total))
     p.credito_simples_pct = float(estado.get("cr_simples", p.credito_simples_pct))
     p.credito_mei_pct = float(estado.get("cr_mei", p.credito_mei_pct))
+    p.aliquota_ibs = float(estado.get("cr_ibs", p.aliquota_ibs))
+    p.manaus_cbs_zero = bool(estado.get("cr_manaus", p.manaus_cbs_zero))
     for nome, chave in (("Verde", "cr_r_verde"), ("Amarelo", "cr_r_amarelo"),
                         ("Sem dados", "cr_r_semdados"), ("Vermelho", "cr_r_vermelho")):
         p.risco_perda[nome] = float(estado.get(chave, p.risco_perda[nome]))

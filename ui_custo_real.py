@@ -23,7 +23,8 @@ def _premissas(fornecedores):
         c1, c2, c3 = st.columns(3)
         p = cr.Premissas(
             aliquota_total=c1.number_input("IBS + CBS sobre o preço (%)", 0.0, 60.0, 26.5, 0.5, key="cr_aliq",
-                                           help="Alíquota de referência usada no exemplo; o imposto vai por fora do preço."),
+                                           help="Alíquota de referência do regime pleno (2033), usada no exemplo da área de compras; o imposto vai por fora "
+                                                 "do preço. Em 2027 e 2028 o IBS é só 0,1% e a CBS é a referência menos 0,1 ponto percentual."),
             credito_simples_pct=c2.number_input("Crédito do Simples puro (% do valor da nota)", 0.0, 30.0, 6.0, 0.5,
                                                 key="cr_simples",
                                                 help="Simples puro: o comprador só se credita do IBS/CBS recolhido no DAS. "
@@ -32,6 +33,16 @@ def _premissas(fornecedores):
                                                      "vale este percentual."),
             credito_mei_pct=c3.number_input("Crédito do MEI (% do valor da nota)", 0.0, 30.0, 0.0, 0.5, key="cr_mei"),
         )
+        m1, m2 = st.columns(2)
+        ibs_pct = m1.number_input("IBS dentro dos IBS + CBS (%)", 0.0, 60.0, 17.7, 0.1, key="cr_ibs",
+                                  help="Parte do IBS na alíquota total (a CBS é o resto). Referência: IBS 17,7% + CBS 8,8% = 26,5%, "
+                                       "ainda a ser fixada pelo Senado. Só é usada na compra de fornecedor de Manaus.")
+        manaus_cbs_zero = m2.checkbox(
+            "Fornecedor de Manaus (ZFM): CBS com alíquota zero, crédito só de IBS", value=True, key="cr_manaus",
+            help="Art. 451 da LC 214/2025: venda de bem de origem nacional (ou serviço prestado fisicamente) por empresa da ZFM a "
+                 "comprador dentro da ZFM tem CBS zerada; o IBS segue a regra geral. Leitura do texto da lei, a validar com o "
+                 "time tributário. Desmarque para dar crédito cheio (IBS + CBS) a esses fornecedores.")
+        p.aliquota_ibs, p.manaus_cbs_zero = ibs_pct, manaus_cbs_zero
         st.markdown("**Chance de perder o crédito, por semáforo do fornecedor (% do crédito)**")
         r1, r2, r3, r4 = st.columns(4)
         p.risco_perda = {
@@ -73,7 +84,9 @@ def secao_custo_real(cotacoes, fichas):
     st.subheader("⚖️ Custo real — valor da nota menos os créditos de IBS/CBS")
     st.caption("O menor valor cotado nem sempre é a melhor condição: o comprador no regime regular recupera o "
                "IBS/CBS destacado, e o crédito muda conforme o regime e a regularidade do fornecedor. "
-               "Vale para operações a partir de 2027 (em 2026 a CBS de 0,9% e o IBS de 0,1% são apenas teste). "
+               "A simulação usa o regime pleno (alíquota de referência de 26,5%, só atingida ao fim da transição, em 2033). "
+               "Em 2026 a CBS de 0,9% e o IBS de 0,1% são apenas teste; em 2027 e 2028 o IBS é 0,1% (0,05% estadual + 0,05% "
+               "municipal) e a CBS é a referência menos 0,1 ponto percentual; de 2029 a 2033 o IBS sobe por etapas. "
                "Custo real = nota − crédito + perda esperada de crédito + custo de correção.")
     st.radio("Melhor preço de cada item (fornecedor usado no grid, no Espelho do Pedido, no PDF e no Excel)",
              ["Custo real", "Menor valor da nota"], key="cr_criterio", horizontal=True,
@@ -152,6 +165,10 @@ def secao_custo_real(cotacoes, fichas):
             "([Vectigalia](https://vectigalia.com.br/credito-condicionado-pagamento-fornecedor-ibs-cbs/)).\n"
             "- Comparar fornecedores pelo custo líquido (preço menos créditos aproveitáveis) é a prática indicada para a "
             "cotação ([Migalhas](https://www.migalhas.com.br/depeso/466555/reforma-tributaria-o-impacto-do-ibs-e-da-cbs-na-contratacao)).\n"
+            "- **Fornecedor de Manaus** (comprador também na ZFM): pelo art. 451 da LC 214/2025 a CBS tem alíquota zero na "
+            "venda de bem de origem nacional (ou serviço prestado fisicamente) dentro da ZFM, e o IBS segue a regra geral "
+            "(art. 453). O crédito é só o do IBS (padrão 17,7% por fora, cerca de 15% da nota). Bem importado e outras "
+            "exceções mudam isso. É leitura do texto da lei, a validar com o tributário; dá para desligar nas premissas.\n"
             "- Premissas padrão: IBS+CBS 26,5%, crédito do Simples 6% da nota, chance de perda de 0% (verde), 5% "
             "(amarelo), 10% (não avaliado) e 100% (vermelho). São simulação, não valores oficiais; durante a "
             "transição (2027–2032) as alíquotas e o convívio com ICMS/ISS mudam o resultado.\n"
