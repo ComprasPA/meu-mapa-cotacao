@@ -285,7 +285,10 @@ def test_tabela_de_credito_mostra_quantos_itens_cada_fornecedor_cotou():
     p, resumo, *_ = _calculo()
     n = int(resumo["Itens cotados"].max())
     t = ui_ia.tabela_credito(resumo, n + 5)
-    assert all(v.endswith(f"/{n + 5}") for v in t["Itens cotados"])
+    assert all(v.endswith(f"/{n + 5:02d}") for v in t["Itens cotados"])
+    assert all(len(v.split("/")[0]) == 2 for v in t["Itens cotados"])        # casas preenchidas: 05/18
+    assert list(ui_ia.tabela_credito(resumo, 120)["Itens cotados"])[0].count("/") == 1
+    assert all(len(v.split("/")[0]) == 3 for v in ui_ia.tabela_credito(resumo, 120)["Itens cotados"])  # total com 3 dígitos
     assert list(t.columns).index("Itens cotados") == 3          # logo depois do semáforo
     assert ui_ia.tabela_credito(resumo)["Itens cotados"].iloc[0].isdigit()   # sem total: só o número
 

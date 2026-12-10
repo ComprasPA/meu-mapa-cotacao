@@ -54,11 +54,13 @@ def tabela_credito(resumo, total_itens=None):
     """Quem gera mais crédito de IBS/CBS (números do Python, sem IA), do maior para o menor % da nota.
 
     Considera TODAS as cotações do arquivo (não só o pedido recomendado). `total_itens`: quantos itens a
-    cotação tem; com ele, a coluna "Itens cotados" sai no formato 5/10."""
+    cotação tem; com ele, a coluna "Itens cotados" sai no formato 05/10."""
     r = resumo.copy()
     r["_pct"] = r["Crédito aproveitável (R$)"] / r["Nota (R$)"].where(r["Nota (R$)"] > 0, 1.0) * 100
     r = r.sort_values(["_pct", "Crédito aproveitável (R$)"], ascending=False)
-    itens = (r["Itens cotados"].map(lambda n: f"{int(n)}/{int(total_itens)}") if total_itens
+    # casas preenchidas com zero (05/18, 10/18): pelo menos 2 dígitos, ou os do total se for maior
+    larg = max(2, len(str(int(total_itens)))) if total_itens else 0
+    itens = (r["Itens cotados"].map(lambda n: f"{int(n):0{larg}d}/{int(total_itens):0{larg}d}") if total_itens
              else r["Itens cotados"].map(lambda n: str(int(n))))
     return pd.DataFrame({
         "Fornecedor": r["Fornecedor"], "Regime": r["Regime"], "Semáforo": r["Semáforo"],
