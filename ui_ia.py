@@ -50,13 +50,19 @@ def tabela_cenarios(cenarios):
     return pd.DataFrame(linhas)
 
 
-def tabela_credito(resumo):
-    """Quem gera mais crédito de IBS/CBS (números do Python, sem IA), do maior para o menor % da nota."""
+def tabela_credito(resumo, total_itens=None):
+    """Quem gera mais crédito de IBS/CBS (números do Python, sem IA), do maior para o menor % da nota.
+
+    Considera TODAS as cotações do arquivo (não só o pedido recomendado). `total_itens`: quantos itens a
+    cotação tem; com ele, a coluna "Itens cotados" sai no formato 5/10."""
     r = resumo.copy()
     r["_pct"] = r["Crédito aproveitável (R$)"] / r["Nota (R$)"].where(r["Nota (R$)"] > 0, 1.0) * 100
     r = r.sort_values(["_pct", "Crédito aproveitável (R$)"], ascending=False)
+    itens = (r["Itens cotados"].map(lambda n: f"{int(n)}/{int(total_itens)}") if total_itens
+             else r["Itens cotados"].map(lambda n: str(int(n))))
     return pd.DataFrame({
         "Fornecedor": r["Fornecedor"], "Regime": r["Regime"], "Semáforo": r["Semáforo"],
+        "Itens cotados": itens,
         "Nota": r["Nota (R$)"].map(_brl), "Crédito aproveitável": r["Crédito aproveitável (R$)"].map(_brl),
         "% da nota": r["_pct"].map(lambda v: f"{v:.1f}%".replace(".", ",")),
         "Custo real": r["Custo real (R$)"].map(_brl)})
@@ -135,7 +141,7 @@ def painel_ia(cotacoes, fichas, df_final=None, cores=None):
                "crédito não aproveitado e da ZFM são hipóteses de simulação, a validar com o time tributário.")
 
     st.markdown("**Quem gera mais crédito de IBS/CBS**")
-    st.markdown(html_tabela(tabela_credito(resumo), cores), unsafe_allow_html=True)
+    st.markdown(html_tabela(tabela_credito(resumo, cotacoes["Código"].nunique()), cores), unsafe_allow_html=True)
 
     if not chave:
         st.info("A leitura da IA está desligada: falta a chave da API da Anthropic nos *secrets* do app "
