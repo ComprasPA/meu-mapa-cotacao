@@ -109,3 +109,23 @@ def test_payload_da_ia_informa_manaus_e_a_premissa():
     assert pl["premissas"]["cbs_zero_fornecedor_manaus"] is True
     assert pl["premissas"]["aliquota_ibs_pct_dentro_do_total"] == 17.7
     assert "451" in ia.SYSTEM_PROMPT
+
+
+def test_credito_dividido_em_ibs_e_cbs():
+    p = cr.Premissas()
+    linhas = cr.calcular_linhas(_cotacoes(), _fichas(), p)
+    for _, l in linhas.iterrows():                                   # IBS + CBS = crédito aproveitável
+        assert l["Crédito IBS (R$)"] + l["Crédito CBS (R$)"] == pytest.approx(l["Crédito aproveitável (R$)"])
+    local = linhas[linhas["Fornecedor"] == "LOCAL"]
+    fora = linhas[linhas["Fornecedor"] == "FORA"]
+    assert local["Crédito CBS (R$)"].sum() == 0.0 and local["Crédito IBS (R$)"].sum() > 0     # Manaus: só IBS
+    assert fora["Crédito IBS (R$)"].sum() == pytest.approx(fora["Crédito aproveitável (R$)"].sum() * 17.7 / 26.5)
+    assert fora["Crédito CBS (R$)"].sum() == pytest.approx(fora["Crédito aproveitável (R$)"].sum() * 8.8 / 26.5)
+
+
+def test_divisao_sem_credito_e_com_manaus_desligado():
+    assert cr.parte_do_ibs(cr.REGULAR, cr.Premissas(manaus_cbs_zero=False), na_zfm=True) == pytest.approx(17.7 / 26.5)
+    assert cr.parte_do_ibs(cr.REGULAR, cr.Premissas(aliquota_total=0.0)) == 0.0
+    p = cr.Premissas(); p.sem_credito = True
+    linhas = cr.calcular_linhas(_cotacoes(), _fichas(), p)
+    assert linhas["Crédito IBS (R$)"].sum() == 0.0 and linhas["Crédito CBS (R$)"].sum() == 0.0

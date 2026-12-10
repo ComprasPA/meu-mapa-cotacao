@@ -116,6 +116,17 @@ def credito_da_nota(nota, regime, p: Premissas, na_zfm=False):
     return 0.0, 0.0
 
 
+def parte_do_ibs(regime, p: Premissas, na_zfm=False):
+    """Fração do crédito que é de IBS (o resto é CBS). Fornecedor de Manaus com CBS zero: tudo IBS. Nos demais, a
+    divisão acompanha a alíquota (IBS dentro do total). No Simples puro o crédito sai do DAS, e a mesma divisão é
+    só uma aproximação."""
+    if na_zfm and p.manaus_cbs_zero and regime in (REGULAR, DESCONHECIDO) + SIMPLES_HIBRIDOS:
+        return 1.0
+    if p.aliquota_total <= 0:
+        return 0.0
+    return min(p.aliquota_ibs, p.aliquota_total) / p.aliquota_total
+
+
 def calcular_linhas(cotacoes, fichas, p: Premissas):
     """Uma linha por cotação (item x fornecedor) com nota, crédito, perda esperada e custo real.
 
@@ -137,12 +148,14 @@ def calcular_linhas(cotacoes, fichas, p: Premissas):
             credito = 0.0
         risco = p.risco_perda.get(semaforo, p.risco_perda.get("Sem dados", 0.0))
         perda = credito * risco / 100
+        parte_ibs = parte_do_ibs(regime, p, na_zfm=bool(ficha.get("Manaus")))
         linhas.append({
             "Item": row["Item"], "Código": row["Código"], "Descrição": row["Descrição"],
             "Qtd": float(row["Qtd"]), "Fornecedor": forn, "Regime": regime, "Semáforo": semaforo,
             "Valor unitário (R$)": float(row["Valor Cotado (R$)"]),
             "Nota (R$)": nota, "IBS/CBS destacado (R$)": destacado,
             "Crédito aproveitável (R$)": credito, "Perda esperada (R$)": perda,
+            "Crédito IBS (R$)": credito * parte_ibs, "Crédito CBS (R$)": credito * (1 - parte_ibs),
             "Custo real (R$)": nota - credito + perda,
         })
     return pd.DataFrame(linhas)
