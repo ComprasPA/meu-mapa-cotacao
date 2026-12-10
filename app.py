@@ -924,15 +924,24 @@ if not df_final.empty:
                 st.markdown(f"Nota **{formatar_brl(linha['Valor Total'])}**  \n"
                             f"Crédito IBS/CBS **{formatar_brl(linha['Crédito']) or 'R$ 0,00'}** ({_txt_pct} da nota)  \n"
                             f"Custo real **{formatar_brl(linha['Custo Real'])}**".replace("$", "\\$"))
-                with st.expander("Ver itens"):
-                    itens_forn = df_pedido.loc[
-                        df_pedido['Fornecedor Cotado'] == fornecedor,
-                        ['Item', 'Código', 'Descrição', 'Qtd', 'Valor Cotado (R$)', 'Custo Real (R$)',
-                         'Preço Total (R$)', 'Custo Real Total (R$)']
-                    ].copy()
-                    for col_brl in ('Valor Cotado (R$)', 'Custo Real (R$)', 'Preço Total (R$)', 'Custo Real Total (R$)'):
-                        itens_forn[col_brl] = itens_forn[col_brl].apply(formatar_brl)
-                    st.table(itens_forn.set_index('Item'))
+
+    # Itens de cada fornecedor logo abaixo dos cartões (um bloco recolhível por fornecedor)
+    st.markdown("**Itens por fornecedor**")
+    for fornecedor, linha in _linhas_forn:
+        with st.expander(
+            f"{icone_semaforo(fichas_forn, fornecedor)} {fornecedor} — {int(linha['Itens'])} item(ns) — "
+            f"nota {formatar_brl(linha['Valor Total'])} · custo real {formatar_brl(linha['Custo Real'])}"
+        ):
+            itens_forn = df_pedido.loc[
+                df_pedido['Fornecedor Cotado'] == fornecedor,
+                ['Item', 'Código', 'Descrição', 'Qtd', 'Valor Cotado (R$)', 'Custo Real (R$)',
+                 'Preço Total (R$)', 'Custo Real Total (R$)']
+            ].copy()
+            for col_brl in ('Valor Cotado (R$)', 'Custo Real (R$)', 'Preço Total (R$)', 'Custo Real Total (R$)'):
+                itens_forn[col_brl] = itens_forn[col_brl].apply(formatar_brl)
+            st.table(itens_forn.set_index('Item'))
+            st.markdown(f"**Total {fornecedor}: nota {formatar_brl(linha['Valor Total'])} · "
+                        f"custo real {formatar_brl(linha['Custo Real'])}**".replace("$", "\\$"))
 
     if alertas:
         st.warning("\n".join(f"- {a}" for a in alertas))
