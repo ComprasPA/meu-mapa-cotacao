@@ -20,11 +20,30 @@ def _brl(valor, sinal=""):
 def _premissas(fornecedores):
     with st.expander("⚙️ Premissas da simulação (editáveis)"):
         st.caption("Percentuais de simulação, não oficiais. Valide com o time tributário.")
-        c1, c2, c3 = st.columns(3)
+        periodo = st.radio("Período da simulação", list(cr.PERIODOS), key="cr_periodo", horizontal=True,
+                           help="Transição 2027–2028: o que começa a valer em janeiro (IBS 0,1% e CBS = referência − 0,1 ponto "
+                                "percentual). Regime pleno: referência de 2033 (26,5%), para ver o efeito final da reforma.")
+        if periodo == cr.TRANSICAO:
+            t1, t2, t3, t4 = st.columns(4)
+            cbs_ref = t1.number_input("CBS de referência 2027 (%)", 0.0, 30.0, cr.CBS_REFERENCIA_2027, 0.1, key="cr_cbs_ref",
+                                      help="Proposta do TCU aprovada em 28/10/2026: 11,3%. Vale a partir de 01/01/2027 se o "
+                                           "Senado não fixar outra por resolução (prazo até 22/12/2026). Edite se o Senado mudar.")
+            aliq_total, aliq_ibs = cr.aliquotas_da_transicao(cbs_ref)
+            t2.metric("CBS efetiva (referência − 0,1 p.p.)", f"{aliq_total - aliq_ibs:.2f}%".replace(".", ","))
+            t3.metric("IBS (0,05% estadual + 0,05% municipal)", f"{aliq_ibs:.2f}%".replace(".", ","))
+            t4.metric("IBS + CBS", f"{aliq_total:.2f}%".replace(".", ","))
+            st.caption("LC 214/2025: IBS no art. 344 e CBS no art. 347. Nesta fase o crédito do comprador é pequeno e vem "
+                       "quase todo da CBS; na compra de fornecedor de Manaus (CBS zero) ele cai para perto de zero.")
+        else:
+            aliq_total = st.number_input("IBS + CBS sobre o preço (%)", 0.0, 60.0, 26.5, 0.5, key="cr_aliq",
+                                         help="Alíquota de referência do regime pleno (2033), usada no exemplo da área de compras; "
+                                              "o imposto vai por fora do preço.")
+            aliq_ibs = st.number_input("IBS dentro dos IBS + CBS (%)", 0.0, 60.0, 17.7, 0.1, key="cr_ibs",
+                                       help="Parte do IBS na alíquota total (a CBS é o resto). Referência: IBS 17,7% + CBS 8,8% = "
+                                            "26,5%, ainda a ser fixada pelo Senado.")
+        c2, c3 = st.columns(2)
         p = cr.Premissas(
-            aliquota_total=c1.number_input("IBS + CBS sobre o preço (%)", 0.0, 60.0, 26.5, 0.5, key="cr_aliq",
-                                           help="Alíquota de referência do regime pleno (2033), usada no exemplo da área de compras; o imposto vai por fora "
-                                                 "do preço. Em 2027 e 2028 o IBS é só 0,1% e a CBS é a referência menos 0,1 ponto percentual."),
+            periodo=periodo, aliquota_total=aliq_total, aliquota_ibs=aliq_ibs,
             credito_simples_pct=c2.number_input("Crédito do Simples puro (% do valor da nota)", 0.0, 30.0, 6.0, 0.5,
                                                 key="cr_simples",
                                                 help="Simples puro: o comprador só se credita do IBS/CBS recolhido no DAS. "
@@ -33,16 +52,12 @@ def _premissas(fornecedores):
                                                      "vale este percentual."),
             credito_mei_pct=c3.number_input("Crédito do MEI (% do valor da nota)", 0.0, 30.0, 0.0, 0.5, key="cr_mei"),
         )
-        m1, m2 = st.columns(2)
-        ibs_pct = m1.number_input("IBS dentro dos IBS + CBS (%)", 0.0, 60.0, 17.7, 0.1, key="cr_ibs",
-                                  help="Parte do IBS na alíquota total (a CBS é o resto). Referência: IBS 17,7% + CBS 8,8% = 26,5%, "
-                                       "ainda a ser fixada pelo Senado. Só é usada na compra de fornecedor de Manaus.")
-        manaus_cbs_zero = m2.checkbox(
+        manaus_cbs_zero = st.checkbox(
             "Fornecedor de Manaus (ZFM): CBS com alíquota zero, crédito só de IBS", value=True, key="cr_manaus",
             help="Art. 451 da LC 214/2025: venda de bem de origem nacional (ou serviço prestado fisicamente) por empresa da ZFM a "
                  "comprador dentro da ZFM tem CBS zerada; o IBS segue a regra geral. Leitura do texto da lei, a validar com o "
                  "time tributário. Desmarque para dar crédito cheio (IBS + CBS) a esses fornecedores.")
-        p.aliquota_ibs, p.manaus_cbs_zero = ibs_pct, manaus_cbs_zero
+        p.manaus_cbs_zero = manaus_cbs_zero
         st.markdown("**Chance de perder o crédito, por semáforo do fornecedor (% do crédito)**")
         r1, r2, r3, r4 = st.columns(4)
         p.risco_perda = {
@@ -65,10 +80,12 @@ def _matriz(resumo):
         "Regime": [r for r in resumo["Regime"]],
         "Semáforo": [ICONES.get(s, "⚪") + " " + s for s in resumo["Semáforo"]],
         "Itens cotados": [str(n) for n in resumo["Itens cotados"]],
-        "Preço sem IBS/CBS": [_brl(v) for v in resumo["Preço sem IBS/CBS (R$)"]],
-        "IBS/CBS destacado": [_brl(v) for v in resumo["IBS/CBS destacado (R$)"]],
+        "Preço sem IBS e CBS": [_brl(v) for v in resumo["Preço sem IBS/CBS (R$)"]],
+        "IBS destacado": [_brl(v) for v in resumo["IBS destacado (R$)"]],
+        "CBS destacado": [_brl(v) for v in resumo["CBS destacado (R$)"]],
         "Total da nota (valor cotado)": [_brl(v) for v in resumo["Nota (R$)"]],
-        "Crédito aproveitável": [_brl(v, "– ") for v in resumo["Crédito aproveitável (R$)"]],
+        "Crédito de IBS": [_brl(v, "– ") for v in resumo["Crédito IBS (R$)"]],
+        "Crédito de CBS": [_brl(v, "– ") for v in resumo["Crédito CBS (R$)"]],
         "Risco de perda de crédito": [_brl(v, "+ ") for v in resumo["Perda esperada (R$)"]],
         "Custo de correção": [_brl(v, "+ ") for v in resumo["Custo de correção (R$)"]],
         "Custo real": [_brl(v) for v in resumo["Custo real (R$)"]],
@@ -84,9 +101,9 @@ def secao_custo_real(cotacoes, fichas):
     st.subheader("⚖️ Custo real — valor da nota menos os créditos de IBS/CBS")
     st.caption("O menor valor cotado nem sempre é a melhor condição: o comprador no regime regular recupera o "
                "IBS/CBS destacado, e o crédito muda conforme o regime e a regularidade do fornecedor. "
-               "A simulação usa o regime pleno (alíquota de referência de 26,5%, só atingida ao fim da transição, em 2033). "
-               "Em 2026 a CBS de 0,9% e o IBS de 0,1% são apenas teste; em 2027 e 2028 o IBS é 0,1% (0,05% estadual + 0,05% "
-               "municipal) e a CBS é a referência menos 0,1 ponto percentual; de 2029 a 2033 o IBS sobe por etapas. "
+               "Por padrão a simulação mostra o que começa em janeiro de 2027 (transição 2027–2028: IBS 0,1% e CBS = "
+               "referência − 0,1 ponto percentual); nas premissas dá para ver o regime pleno de 2033 (26,5%). "
+               "Em 2026 a CBS de 0,9% e o IBS de 0,1% são apenas teste; de 2029 a 2033 o IBS sobe por etapas. "
                "Custo real = nota − crédito + perda esperada de crédito + custo de correção.")
     st.radio("Melhor preço de cada item (fornecedor usado no grid, no Espelho do Pedido, no PDF e no Excel)",
              ["Custo real", "Menor valor da nota"], key="cr_criterio", horizontal=True,
@@ -169,7 +186,7 @@ def secao_custo_real(cotacoes, fichas):
             "venda de bem de origem nacional (ou serviço prestado fisicamente) dentro da ZFM, e o IBS segue a regra geral "
             "(art. 453). O crédito é só o do IBS (padrão 17,7% por fora, cerca de 15% da nota). Bem importado e outras "
             "exceções mudam isso. É leitura do texto da lei, a validar com o tributário; dá para desligar nas premissas.\n"
-            "- Premissas padrão: IBS+CBS 26,5%, crédito do Simples 6% da nota, chance de perda de 0% (verde), 5% "
+            "- Premissas padrão: transição 2027–2028 (IBS 0,1% + CBS 11,2% = 11,3%; regime pleno 26,5% opcional), crédito do Simples 6% da nota, chance de perda de 0% (verde), 5% "
             "(amarelo), 10% (não avaliado) e 100% (vermelho). São simulação, não valores oficiais; durante a "
             "transição (2027–2032) as alíquotas e o convívio com ICMS/ISS mudam o resultado.\n"
             "- O valor cotado é tratado como o total da nota. Itens com alíquota reduzida, isenção ou Imposto "

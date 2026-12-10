@@ -41,8 +41,26 @@ TODOS_SIMPLES = SIMPLES_VIA_DAS + SIMPLES_HIBRIDOS
 CHAVE_SUGESTAO_API = "Simples sugerido (API)"                 # na ficha: "hibrido" ou "puro"
 
 
+# Períodos da simulação. Transição 2027-2028 (LC 214/2025, arts. 344 e 347): IBS 0,05% estadual + 0,05% municipal
+# = 0,1% e CBS = alíquota de referência fixada pelo Senado menos 0,1 ponto percentual. Referência da CBS de 2027:
+# 11,3% (cálculo aprovado pelo TCU em 28/10/2026; vale se o Senado não fixar outra até 22/12/2026).
+TRANSICAO = "Transição 2027–2028"
+PLENO = "Regime pleno (referência 2033)"
+PERIODOS = (TRANSICAO, PLENO)
+CBS_REFERENCIA_2027 = 11.3
+IBS_TRANSICAO = 0.1
+REDUCAO_CBS_TRANSICAO = 0.1
+
+
+def aliquotas_da_transicao(cbs_referencia=CBS_REFERENCIA_2027):
+    """(total IBS+CBS, IBS) em % na transição 2027-2028: CBS = referência − 0,1 p.p.; IBS = 0,1%."""
+    cbs = max(float(cbs_referencia) - REDUCAO_CBS_TRANSICAO, 0.0)
+    return cbs + IBS_TRANSICAO, IBS_TRANSICAO
+
+
 @dataclass
 class Premissas:
+    periodo: str = PLENO                  # só rótulo: as alíquotas efetivas estão em aliquota_total/aliquota_ibs
     aliquota_total: float = 26.5          # % de IBS + CBS sobre o preço (por fora)
     credito_simples_pct: float = 6.0      # % do valor da nota que o Simples gera de crédito
     credito_mei_pct: float = 0.0          # % do valor da nota que o MEI gera de crédito
@@ -154,6 +172,7 @@ def calcular_linhas(cotacoes, fichas, p: Premissas):
             "Qtd": float(row["Qtd"]), "Fornecedor": forn, "Regime": regime, "Semáforo": semaforo,
             "Valor unitário (R$)": float(row["Valor Cotado (R$)"]),
             "Nota (R$)": nota, "IBS/CBS destacado (R$)": destacado,
+            "IBS destacado (R$)": destacado * parte_ibs, "CBS destacado (R$)": destacado * (1 - parte_ibs),
             "Crédito aproveitável (R$)": credito, "Perda esperada (R$)": perda,
             "Crédito IBS (R$)": credito * parte_ibs, "Crédito CBS (R$)": credito * (1 - parte_ibs),
             "Custo real (R$)": nota - credito + perda,
@@ -169,7 +188,9 @@ def resumo_por_fornecedor(linhas, p: Premissas):
     r = g.agg(**{
         "Regime": ("Regime", "first"), "Semáforo": ("Semáforo", "first"), "Itens cotados": ("Código", "nunique"),
         "Nota (R$)": ("Nota (R$)", "sum"), "IBS/CBS destacado (R$)": ("IBS/CBS destacado (R$)", "sum"),
+        "IBS destacado (R$)": ("IBS destacado (R$)", "sum"), "CBS destacado (R$)": ("CBS destacado (R$)", "sum"),
         "Crédito aproveitável (R$)": ("Crédito aproveitável (R$)", "sum"),
+        "Crédito IBS (R$)": ("Crédito IBS (R$)", "sum"), "Crédito CBS (R$)": ("Crédito CBS (R$)", "sum"),
         "Perda esperada (R$)": ("Perda esperada (R$)", "sum"),
     }).reset_index()
     r["Preço sem IBS/CBS (R$)"] = r["Nota (R$)"] - r["IBS/CBS destacado (R$)"]
@@ -291,10 +312,15 @@ def premissas_do_estado(estado, fornecedores=()):
     desenhada, para que a escolha do melhor fornecedor use as premissas já editadas.
     """
     p = Premissas()
-    p.aliquota_total = float(estado.get("cr_aliq", p.aliquota_total))
+    p.periodo = estado.get("cr_periodo", TRANSICAO)
+    if p.periodo == TRANSICAO:
+        p.aliquota_total, p.aliquota_ibs = aliquotas_da_transicao(estado.get("cr_cbs_ref", CBS_REFERENCIA_2027))
+    else:
+        p.periodo = PLENO
+        p.aliquota_total = float(estado.get("cr_aliq", p.aliquota_total))
+        p.aliquota_ibs = float(estado.get("cr_ibs", p.aliquota_ibs))
     p.credito_simples_pct = float(estado.get("cr_simples", p.credito_simples_pct))
     p.credito_mei_pct = float(estado.get("cr_mei", p.credito_mei_pct))
-    p.aliquota_ibs = float(estado.get("cr_ibs", p.aliquota_ibs))
     p.manaus_cbs_zero = bool(estado.get("cr_manaus", p.manaus_cbs_zero))
     for nome, chave in (("Verde", "cr_r_verde"), ("Amarelo", "cr_r_amarelo"),
                         ("Sem dados", "cr_r_semdados"), ("Vermelho", "cr_r_vermelho")):

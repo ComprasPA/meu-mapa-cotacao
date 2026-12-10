@@ -41,9 +41,10 @@ Regras:
 1. Use SOMENTE os números recebidos. Não recalcule totais, não invente valores, alíquotas ou percentuais. Se faltar \
 um dado, diga que falta. Pode comparar e dar ordens de grandeza com os números recebidos.
 2. As premissas do sistema são de simulação. A premissa padrão trata o fornecedor do regime regular como gerador de \
-crédito de 26,5% por fora. Para fornecedor de Manaus ("em_manaus": true, comprador também na ZFM) o sistema aplica, se \
+crédito à alíquota informada em "aliquota_ibs_cbs_pct" por fora (o "periodo_da_simulacao" diz se é a transição 2027–2028, com \
+IBS 0,1% e CBS de referência menos 0,1 ponto percentual, ou o regime pleno de 26,5%). Para fornecedor de Manaus ("em_manaus": true, comprador também na ZFM) o sistema aplica, se \
 "cbs_zero_fornecedor_manaus" for true, a leitura do art. 451 da LC 214/2025: CBS com alíquota zero e crédito só de IBS \
-(cerca de 15% da nota). Avalie se isso faz sentido para cada fornecedor, olhando a UF de origem, se é de Manaus e o regime.
+(no regime pleno cerca de 15% da nota; na transição quase nada, pois o IBS é só 0,1%). Avalie se isso faz sentido para cada fornecedor, olhando a UF de origem, se é de Manaus e o regime.
 3. Sobre a ZFM, o que as fontes consultadas indicam e que o tributário da empresa AINDA NÃO CONFIRMOU: \
 (a) a remessa interestadual de bens materiais industrializados no país para comprador habilitado na ZFM teria \
 alíquota zero de IBS/CBS (com exceções), o que faria o crédito destacado ser zero para fornecedor de fora do AM; \
@@ -73,7 +74,7 @@ Formato da resposta (markdown, exatamente estes títulos):
 ## Melhor compra
 (comece com UM destes selos: ✅ Pode seguir, ⚠️ Seguir com ressalvas ou 🛑 Revisar antes de fechar; depois: qual proposta ou combinação de fornecedores comprar pelo custo real, quanto isso custa de fato (custo real) contra a nota, a diferença para o menor valor da nota, em quantos cenários isso se mantém e o grau de confiança)
 ## Quem gera mais crédito
-(ranking de crédito aproveitável de IBS/CBS por fornecedor, em R$ e em % da nota, e por quê: regime, UF de origem, semáforo; diga quem gera menos crédito e o que isso custa)
+(ranking de crédito aproveitável por fornecedor, SEMPRE com IBS e CBS separados (credito_ibs_rs e credito_cbs_rs), em R$ e em % da nota, e por quê: regime, UF de origem, semáforo; diga quem gera menos crédito e o que isso custa)
 ## Melhor cenário para comprar
 (qual cenário recebido é mais favorável, qual é o mais prejudicial e o mais plausível de se discutir, e o que o comprador pode fazer para ficar no cenário favorável: priorizar fornecedor regular do AM, exigir nota com destaque de IBS/CBS, confirmar regularidade, etc.)
 ## Cenários
@@ -137,6 +138,8 @@ def montar_payload(resumo, escolhas, por_valor, por_custo, p, fichas, contexto=N
             "nota_rs": round(float(r["Nota (R$)"]), 2),
             "ibs_cbs_destacado_rs": round(float(r["IBS/CBS destacado (R$)"]), 2),
             "credito_aproveitavel_rs": round(float(r["Crédito aproveitável (R$)"]), 2),
+            "credito_ibs_rs": round(float(r["Crédito IBS (R$)"]), 2),
+            "credito_cbs_rs": round(float(r["Crédito CBS (R$)"]), 2),
             "credito_pct_da_nota": round(float(r["Crédito aproveitável (R$)"]) / float(r["Nota (R$)"]) * 100, 1)
                                    if float(r["Nota (R$)"]) else 0.0,
             "perda_esperada_rs": round(float(r["Perda esperada (R$)"]), 2),
@@ -153,6 +156,7 @@ def montar_payload(resumo, escolhas, por_valor, por_custo, p, fichas, contexto=N
         "data": date.today().isoformat(),
         "comprador": dict(contexto or CONTEXTO_COMPRADOR),
         "premissas": {
+            "periodo_da_simulacao": p.periodo,
             "aliquota_ibs_cbs_pct": p.aliquota_total,
             "credito_simples_puro_pct_da_nota": p.credito_simples_pct,
             "credito_mei_pct_da_nota": p.credito_mei_pct,

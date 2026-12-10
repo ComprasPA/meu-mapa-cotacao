@@ -74,10 +74,36 @@ def test_calcular_linhas_usa_a_ficha_manaus_e_muda_a_escolha():
 
 
 def test_premissas_do_estado_le_os_novos_campos():
-    p = cr.premissas_do_estado({"cr_ibs": 18.0, "cr_manaus": False})
+    p = cr.premissas_do_estado({"cr_periodo": cr.PLENO, "cr_ibs": 18.0, "cr_manaus": False})
     assert p.aliquota_ibs == 18.0 and p.manaus_cbs_zero is False
-    p2 = cr.premissas_do_estado({})
-    assert p2.aliquota_ibs == 17.7 and p2.manaus_cbs_zero is True
+    p2 = cr.premissas_do_estado({"cr_periodo": cr.PLENO})
+    assert p2.aliquota_ibs == 17.7 and p2.aliquota_total == 26.5 and p2.manaus_cbs_zero is True
+
+
+def test_padrao_da_tela_e_a_transicao_2027_2028():
+    """Sem nada no estado: o que começa em janeiro. IBS 0,1% (0,05+0,05); CBS = 11,3% (TCU) − 0,1 p.p. = 11,2%."""
+    p = cr.premissas_do_estado({})
+    assert p.periodo == cr.TRANSICAO
+    assert p.aliquota_ibs == pytest.approx(0.1) and p.aliquota_total == pytest.approx(11.3)
+    p2 = cr.premissas_do_estado({"cr_periodo": cr.TRANSICAO, "cr_cbs_ref": 9.0})   # o Senado fixou outra referência
+    assert p2.aliquota_total == pytest.approx(8.9 + 0.1) and p2.aliquota_ibs == pytest.approx(0.1)
+
+
+def test_transicao_credito_do_regular_e_do_fornecedor_de_manaus():
+    p = cr.premissas_do_estado({})
+    linhas = cr.calcular_linhas(_cotacoes(), _fichas(), p)
+    fora = linhas[linhas["Fornecedor"] == "FORA"]
+    local = linhas[linhas["Fornecedor"] == "LOCAL"]
+    assert fora["Crédito aproveitável (R$)"].sum() == pytest.approx(2000 * 11.3 / 111.3)        # CBS 11,2 + IBS 0,1
+    assert fora["Crédito IBS (R$)"].sum() == pytest.approx(2000 * 11.3 / 111.3 * 0.1 / 11.3)
+    assert local["Crédito aproveitável (R$)"].sum() == pytest.approx(2000 * 0.1 / 100.1)        # CBS zero: só o IBS de 0,1%
+    assert local["Crédito CBS (R$)"].sum() == 0.0
+
+
+def test_aliquotas_da_transicao_funcao():
+    p = cr.premissas_do_estado({})
+    assert p.periodo == cr.TRANSICAO
+    assert cr.aliquotas_da_transicao(11.3) == pytest.approx((11.3, 0.1))
 
 
 def test_cenario_de_manaus_so_aparece_com_fornecedor_de_manaus():

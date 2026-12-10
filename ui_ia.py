@@ -56,7 +56,11 @@ def tabela_credito(resumo, total_itens=None):
     Considera TODAS as cotações do arquivo (não só o pedido recomendado). `total_itens`: quantos itens a
     cotação tem; com ele, a coluna "Itens cotados" sai no formato 05/10."""
     r = resumo.copy()
-    r["_pct"] = r["Crédito aproveitável (R$)"] / r["Nota (R$)"].where(r["Nota (R$)"] > 0, 1.0) * 100
+    nota = r["Nota (R$)"].where(r["Nota (R$)"] > 0, 1.0)
+    r["_pct"] = r["Crédito aproveitável (R$)"] / nota * 100
+    r["_pct_ibs"] = r["Crédito IBS (R$)"] / nota * 100
+    r["_pct_cbs"] = r["Crédito CBS (R$)"] / nota * 100
+    _pct = lambda v: f"{v:.1f}%".replace(".", ",")
     r = r.sort_values(["_pct", "Crédito aproveitável (R$)"], ascending=False)
     # casas preenchidas com zero (05/18, 10/18): pelo menos 2 dígitos, ou os do total se for maior
     larg = max(2, len(str(int(total_itens)))) if total_itens else 0
@@ -65,8 +69,9 @@ def tabela_credito(resumo, total_itens=None):
     return pd.DataFrame({
         "Fornecedor": r["Fornecedor"], "Regime": r["Regime"], "Semáforo": r["Semáforo"],
         "Itens cotados": itens,
-        "Nota": r["Nota (R$)"].map(_brl), "Crédito aproveitável": r["Crédito aproveitável (R$)"].map(_brl),
-        "% da nota": r["_pct"].map(lambda v: f"{v:.1f}%".replace(".", ",")),
+        "Nota": r["Nota (R$)"].map(_brl),
+        "Crédito IBS": r["Crédito IBS (R$)"].map(_brl), "IBS (% da nota)": r["_pct_ibs"].map(_pct),
+        "Crédito CBS": r["Crédito CBS (R$)"].map(_brl), "CBS (% da nota)": r["_pct_cbs"].map(_pct),
         "Custo real": r["Custo real (R$)"].map(_brl)})
 
 

@@ -277,7 +277,22 @@ def test_tabela_de_credito_ordena_pelo_percentual_da_nota():
     p, resumo, *_ = _calculo()
     t = ui_ia.tabela_credito(resumo)
     assert list(t["Fornecedor"]) == ["A", "B"]          # A (regular, 20,9%) antes de B (Simples, 6%)
-    assert t["% da nota"].iloc[0].endswith("%")
+    assert t["IBS (% da nota)"].iloc[0].endswith("%") and t["CBS (% da nota)"].iloc[0].endswith("%")
+    assert "% da nota" not in t.columns and "Crédito aproveitável" not in t.columns   # IBS e CBS sempre separados
+    assert {"Crédito IBS", "Crédito CBS"} <= set(t.columns)
+
+
+def test_resumo_matriz_e_payload_trazem_ibs_e_cbs_separados():
+    import ui_custo_real
+    import ia_analise
+    p, resumo, *_ = _calculo()
+    for _, r in resumo.iterrows():
+        assert r["Crédito IBS (R$)"] + r["Crédito CBS (R$)"] == pytest.approx(r["Crédito aproveitável (R$)"])
+        assert r["IBS destacado (R$)"] + r["CBS destacado (R$)"] == pytest.approx(r["IBS/CBS destacado (R$)"])
+    m = ui_custo_real._matriz(resumo)
+    for rotulo in ("IBS destacado", "CBS destacado", "Crédito de IBS", "Crédito de CBS"):
+        assert rotulo in m.index
+    assert "Crédito aproveitável" not in m.index and "IBS/CBS destacado" not in m.index
 
 
 def test_tabela_de_credito_mostra_quantos_itens_cada_fornecedor_cotou():
