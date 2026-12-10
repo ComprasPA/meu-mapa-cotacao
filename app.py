@@ -180,8 +180,15 @@ def gerar_css(tema: str) -> str:
     div.st-key-up_compacto [data-testid="stWidgetLabel"],
     div.st-key-up_compacto [data-testid="stFileUploaderFile"],
     div.st-key-up_compacto [data-testid="stFileUploaderPagination"] {{ display: none !important; }}
-    /* Alternador de tema encostado à direita da sua coluna, junto dos botões */
-    div.st-key-tema_topo, div.st-key-tema_topo [data-testid="stVerticalBlock"] {{ align-items: flex-end !important; }}
+    /* Alternador de tema solto no canto superior direito da tela (fora do cartão do cabeçalho), para
+       nunca ficar atrás do botão Carregar em nenhuma largura de tela; acompanha a rolagem. */
+    div.st-key-tema_topo {{
+        position: fixed !important; top: 10px; right: 16px; z-index: 1000002;
+        width: auto !important; min-width: 0 !important; padding: 2px 12px;
+        background: {t['expander_bg']}; border: 1px solid {t['expander_border']}; border-radius: 999px;
+        box-shadow: 0 1px 4px rgba(28,36,32,.18);
+    }}
+    div.st-key-tema_topo [data-testid="stVerticalBlock"] {{ align-items: flex-end !important; }}
     /* telas menores (notebook): título um pouco menor e sem o ícone de ajuda do alternador, para o
        título continuar centralizado e os botões não se sobreporem */
     @media (max-width: 1500px) {{
@@ -511,8 +518,8 @@ with st.container(key="header_card"):
             ''',
             unsafe_allow_html=True,
         )
-    # Canto direito: alternador de tema, Carregar, PDF e Excel lado a lado.
-    c_tema, c_up, c_pdf, c_xlsx = c3.columns([0.95, 0.8, 0.75, 0.75], vertical_alignment="center", gap="small")
+    # Canto direito do cartão: Carregar, PDF e Excel lado a lado (o alternador de tema fica solto no canto da tela).
+    c_up, c_pdf, c_xlsx = c3.columns([0.8, 0.75, 0.75], vertical_alignment="center", gap="small")
     # O uploader é criado antes do alternador: o st.rerun() da troca de tema não pode
     # cortar a execução antes de ele ser desenhado (senão o arquivo carregado se perde).
     with c_up, st.container(key="up_compacto"):
@@ -527,7 +534,7 @@ with st.container(key="header_card"):
     # mensagem parece que os botões de PDF/Excel sumiram ou quebraram.
     placeholder_pdf.button("📥 PDF", disabled=True, key="btn_pdf_desabilitado", use_container_width=True)
     placeholder_xlsx.button("📊 Excel", disabled=True, key="btn_xlsx_desabilitado", use_container_width=True)
-    with c_tema, st.container(key="tema_topo"):
+    with st.container(key="tema_topo"):
         modo_escuro = st.toggle(
             "☀️ / 🌙",
             value=(st.session_state['tema'] == 'Escuro'),
