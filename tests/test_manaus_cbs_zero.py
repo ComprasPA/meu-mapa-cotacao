@@ -90,7 +90,7 @@ def test_padrao_da_tela_e_a_transicao_2027_2028():
 
 
 def test_transicao_credito_do_regular_e_do_fornecedor_de_manaus():
-    p = cr.premissas_do_estado({})
+    p = cr.premissas_do_estado({"cr_zfm_fora": False})
     linhas = cr.calcular_linhas(_cotacoes(), _fichas(), p)
     fora = linhas[linhas["Fornecedor"] == "FORA"]
     local = linhas[linhas["Fornecedor"] == "LOCAL"]
@@ -155,3 +155,65 @@ def test_divisao_sem_credito_e_com_manaus_desligado():
     p = cr.Premissas(); p.sem_credito = True
     linhas = cr.calcular_linhas(_cotacoes(), _fichas(), p)
     assert linhas["Crédito IBS (R$)"].sum() == 0.0 and linhas["Crédito CBS (R$)"].sum() == 0.0
+
+
+def test_credito_presumido_por_uf_de_origem():
+    assert cr.credito_presumido_pct("SP") == 7.5 and cr.credito_presumido_pct("rs") == 7.5
+    for uf in ("RN", "BA", "PA", "GO", "DF", "ES"):
+        assert cr.credito_presumido_pct(uf) == 13.5
+    assert cr.credito_presumido_pct("AM") is None and cr.credito_presumido_pct("") is None
+
+
+def test_fornecedor_de_fora_do_am_tem_credito_presumido_e_manaus_so_ibs():
+    """Mesmo fardamento: Fardadez (RN) x BDS (Manaus). Fora: IBS/CBS zero na venda + crédito presumido de 13,5%."""
+    cot = pd.DataFrame({
+        "Item": ["0001", "0001"], "Código": ["C1", "C1"], "Descrição": ["fardamento", "fardamento"], "Qtd": [10.0, 10.0],
+        "Valor Cotado (R$)": [100.0, 100.0], "Fornecedor Cotado": ["BDS", "FARDADEZ"]})
+    fichas = {"BDS": {"Regime": "Lucro Real", "Semáforo": "Verde", "UF": "AM", "Manaus": True},
+              "FARDADEZ": {"Regime": "Lucro Real", "Semáforo": "Verde", "UF": "RN"}}
+    p = cr.premissas_do_estado({"cr_periodo": cr.PLENO})
+    linhas = cr.calcular_linhas(cot, fichas, p).set_index("Fornecedor")
+    assert linhas.loc["FARDADEZ", "Crédito aproveitável (R$)"] == pytest.approx(1000 * 0.135)
+    assert linhas.loc["FARDADEZ", "Crédito IBS (R$)"] == pytest.approx(135.0) and linhas.loc["FARDADEZ", "Crédito CBS (R$)"] == 0.0
+    assert linhas.loc["FARDADEZ", "IBS/CBS destacado (R$)"] == 0.0           # alíquota zero na venda
+    assert linhas.loc["BDS", "Crédito aproveitável (R$)"] == pytest.approx(1000 * 17.7 / 117.7)
+    assert linhas.loc["BDS", "Crédito CBS (R$)"] == 0.0
+    assert "13,5%" in linhas.loc["FARDADEZ", "Origem"] and "Manaus (CBS zero)" in linhas.loc["BDS", "Origem"]
+    assert linhas.loc["FARDADEZ", "Regra ZFM"] == "fora" and linhas.loc["BDS", "Regra ZFM"] == "manaus"
+    # desligado: volta ao crédito comum
+    p0 = cr.premissas_do_estado({"cr_periodo": cr.PLENO, "cr_zfm_fora": False})
+    l0 = cr.calcular_linhas(cot, fichas, p0).set_index("Fornecedor")
+    assert l0.loc["FARDADEZ", "Crédito aproveitável (R$)"] == pytest.approx(1000 * 26.5 / 126.5)
+
+
+def test_art_447_so_vale_a_partir_de_2029_na_transicao_fora_do_am_nao_tem_credito():
+    """Art. 544, IV: arts. 446 e 447 produzem efeitos só em 2029. Em 2027-2028 vale o art. 445: IBS/CBS zero, sem crédito."""
+    cot = pd.DataFrame({
+        "Item": ["0001", "0001"], "Código": ["C1", "C1"], "Descrição": ["fardamento"] * 2, "Qtd": [10.0, 10.0],
+        "Valor Cotado (R$)": [100.0, 100.0], "Fornecedor Cotado": ["BDS", "FARDADEZ"]})
+    fichas = {"BDS": {"Regime": "Lucro Real", "Semáforo": "Verde", "UF": "AM", "Manaus": True},
+              "FARDADEZ": {"Regime": "Lucro Real", "Semáforo": "Verde", "UF": "RN"}}
+    p = cr.premissas_do_estado({})                                        # padrão: transição 2027-2028
+    assert p.periodo == cr.TRANSICAO
+    l = cr.calcular_linhas(cot, fichas, p).set_index("Fornecedor")
+    assert l.loc["FARDADEZ", "Crédito aproveitável (R$)"] == 0.0 and l.loc["FARDADEZ", "Regra ZFM"] == "fora_zero"
+    assert l.loc["FARDADEZ", "IBS/CBS destacado (R$)"] == 0.0
+    assert "sem crédito" in l.loc["FARDADEZ", "Origem"] and "2029" in l.loc["FARDADEZ", "Origem"]
+    assert l.loc["BDS", "Crédito aproveitável (R$)"] == pytest.approx(1000 * 0.1 / 100.1)      # Manaus: só o IBS de 0,1%
+
+
+def test_cenario_zfm_sem_credito_so_no_regime_pleno_ou_com_regra_desligada():
+    def nomes(estado):
+        return [c["nome"] for c in cr.cenarios_de_sensibilidade(_cotacoes(), _fichas(), cr.premissas_do_estado(estado))]
+    assert "ZFM: de fora do AM sem crédito" in nomes({"cr_periodo": cr.PLENO})
+    assert "ZFM: de fora do AM sem crédito" not in nomes({})                        # transição: a base já é sem crédito
+    assert "ZFM: de fora do AM sem crédito" in nomes({"cr_zfm_fora": False})
+
+
+def test_payload_traz_regra_zfm_e_premissa():
+    p = cr.premissas_do_estado({})
+    assert ia.regra_zfm_texto({"UF": "SP"}, cr.REGULAR, p) == "fora_do_am_aliquota_zero_sem_credito"   # transição
+    pleno = cr.premissas_do_estado({"cr_periodo": cr.PLENO})
+    assert ia.regra_zfm_texto({"UF": "SP"}, cr.REGULAR, pleno) == "fora_do_am_credito_presumido_7,5%"
+    assert ia.regra_zfm_texto({"UF": "AM", "Manaus": True}, cr.REGULAR, p) == "manaus_cbs_zero"
+    assert ia.regra_zfm_texto({"UF": "AM"}, cr.REGULAR, p) == ""

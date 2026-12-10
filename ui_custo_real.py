@@ -58,6 +58,16 @@ def _premissas(fornecedores):
                  "comprador dentro da ZFM tem CBS zerada; o IBS segue a regra geral. Leitura do texto da lei, a validar com o "
                  "time tributário. Desmarque para dar crédito cheio (IBS + CBS) a esses fornecedores.")
         p.manaus_cbs_zero = manaus_cbs_zero
+        p.zfm_fora_do_am = st.checkbox(
+            "Fornecedor de fora do AM vendendo à ZFM: IBS/CBS zero; crédito presumido de IBS (7,5% ou 13,5%) só a partir de 2029",
+            value=True, key="cr_zfm_fora",
+            help="Art. 445 da LC 214/2025: bem material industrializado de origem nacional vendido por empresa de fora da ZFM a "
+                 "comprador habilitado na Suframa tem IBS e CBS zerados (vale desde 2026). Os arts. 446 e 447 só produzem efeitos a "
+                 "partir de 01/01/2029 (art. 544, IV): então, na transição 2027–2028, o fornecedor de fora não destaca imposto e o "
+                 "comprador não tem crédito; no regime pleno o IBS de entrada no Amazonas (70%) vira crédito do próprio comprador e "
+                 "sobra o crédito presumido: 7,5% do valor para Sul e Sudeste (exceto ES) e 13,5% para Norte, Nordeste, "
+                 "Centro-Oeste e ES. A UF vem do endereço do cadastro (Central de Fornecedores). Vale para bens industrializados "
+                 "nacionais (não importados, não serviço); leitura do texto da lei, a validar com o time tributário.")
         st.markdown("**Chance de perder o crédito, por semáforo do fornecedor (% do crédito)**")
         r1, r2, r3, r4 = st.columns(4)
         p.risco_perda = {
@@ -91,6 +101,44 @@ def _matriz(resumo):
         "Custo real": [_brl(v) for v in resumo["Custo real (R$)"]],
     }
     return pd.DataFrame(linhas, index=list(resumo["Fornecedor"])).T
+
+
+def _equalizacao_por_item(linhas):
+    """Item a item: cada cotação com origem (UF e regra de crédito), nota, crédito de IBS e de CBS e custo real."""
+    multi = linhas.groupby("Código")["Fornecedor"].transform("nunique") > 1
+    comp = linhas[multi]
+    if comp.empty:
+        return
+    # itens que comparam Manaus (CBS zero) com fornecedor de fora: é a comparação que mais pesa
+    mistos = comp.groupby("Código")["UF"].transform(lambda s: ("AM" in set(s)) and bool(set(s) - {"AM"}))
+    st.markdown("**Equalização por item: origem, valor e crédito de cada fornecedor**")
+    so_mistos = False
+    if mistos.any():
+        so_mistos = st.checkbox("Só itens que comparam fornecedor do AM com fornecedor de fora", value=True, key="cr_eq_mistos")
+    vis = comp[mistos] if (so_mistos and mistos.any()) else comp
+    if vis.empty:
+        st.info("Nenhum item compara fornecedor do AM com fornecedor de fora.")
+        return
+    vis = vis.copy()
+    melhor = vis.groupby("Código")["Custo real (R$)"].transform("min")
+    menor = vis.groupby("Código")["Nota (R$)"].transform("min")
+    vis["Posição"] = [
+        " · ".join(x for x in ("🏆 menor custo real" if abs(c - m) < 0.005 else "",
+                               "menor valor" if abs(n - mn) < 0.005 else "") if x)
+        for c, m, n, mn in zip(vis["Custo real (R$)"], melhor, vis["Nota (R$)"], menor)]
+    vis = vis.sort_values(["Item", "Custo real (R$)"])
+    exibir = pd.DataFrame({
+        "Item": vis["Item"], "Descrição": vis["Descrição"].astype(str).str[:48], "Fornecedor": vis["Fornecedor"],
+        "Origem e regra": vis["Origem"], "Valor unit.": vis["Valor unitário (R$)"].map(_brl),
+        "Nota": vis["Nota (R$)"].map(_brl),
+        "Crédito IBS": vis["Crédito IBS (R$)"].map(_brl), "Crédito CBS": vis["Crédito CBS (R$)"].map(_brl),
+        "Perda esperada": vis["Perda esperada (R$)"].map(lambda v: _brl(v, "+ ")),
+        "Custo real": vis["Custo real (R$)"].map(_brl), "Posição": vis["Posição"]})
+    st.dataframe(exibir, hide_index=True, use_container_width=True)
+    st.caption("A origem vem do endereço do cadastro (Central de Fornecedores). Fornecedor de Manaus: CBS zero, crédito só de IBS "
+               "(art. 451). Fornecedor de fora do AM vendendo à ZFM: IBS/CBS zerados (art. 445); o crédito presumido de IBS de 7,5% "
+               "ou 13,5% (art. 447) só vale a partir de 2029, então na transição 2027–2028 ele não gera crédito. Leitura da lei, a "
+               "validar com o tributário.")
 
 
 def secao_custo_real(cotacoes, fichas):
@@ -150,6 +198,8 @@ def secao_custo_real(cotacoes, fichas):
              help=f"Total das notas: {formatar_brl(por_custo['Nota (R$)'])} · {por_custo['Fornecedores']} fornecedor(es)")
     diferenca = por_valor["Custo real (R$)"] - por_custo["Custo real (R$)"]
     c.metric("Economia ao escolher pelo custo real", formatar_brl(diferenca) or "R$ 0,00")
+
+    _equalizacao_por_item(linhas)
 
     muda = escolhas[escolhas["Muda o fornecedor"]].sort_values("Economia (R$)", ascending=False)
     if muda.empty:

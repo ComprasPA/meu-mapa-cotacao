@@ -14,6 +14,8 @@ from datetime import date
 
 import pandas as pd
 
+import custo_real
+
 MODELO_PADRAO = "claude-opus-5-5"
 MAX_ITENS_ENVIADOS = 40          # itens com mais economia; o resto vai só como contagem
 BETA_FALLBACK = "server-side-fallback-2026-07-01"
@@ -46,10 +48,13 @@ IBS 0,1% e CBS de referência menos 0,1 ponto percentual, ou o regime pleno de 2
 "cbs_zero_fornecedor_manaus" for true, a leitura do art. 451 da LC 214/2025: CBS com alíquota zero e crédito só de IBS \
 (no regime pleno cerca de 15% da nota; na transição quase nada, pois o IBS é só 0,1%). Avalie se isso faz sentido para cada fornecedor, olhando a UF de origem, se é de Manaus e o regime.
 3. Sobre a ZFM, o que as fontes consultadas indicam e que o tributário da empresa AINDA NÃO CONFIRMOU: \
-(a) a remessa interestadual de bens materiais industrializados no país para comprador habilitado na ZFM teria \
-alíquota zero de IBS/CBS (com exceções), o que faria o crédito destacado ser zero para fornecedor de fora do AM; \
-(b) existe crédito presumido de IBS para a ZFM (percentuais e numeração dos artigos variam entre as fontes e dependem \
-do produto e da cadeia); (c) serviços e importação seguem regras diferentes; (d) bem importado vendido dentro da ZFM não tem a CBS zerada. \
+(a) a remessa de bem material industrializado nacional por fornecedor de fora da ZFM para comprador habilitado na ZFM tem \
+alíquota zero de IBS/CBS (art. 445 da LC 214/2025), com exceções; \
+(b) o comprador do regime regular habilitado tem crédito presumido de IBS (art. 447): 7,5% do valor para Sul e Sudeste (exceto ES) e \
+13,5% para Norte, Nordeste, Centro-Oeste e ES, mas os arts. 446 e 447 só produzem efeitos a partir de 01/01/2029 (art. 544, IV); \
+o sistema aplica o presumido no regime pleno ("regra_zfm" começando com "fora_do_am_credito_presumido") e, na transição 2027–2028, \
+trata a venda de fora do AM como IBS/CBS zero e sem crédito ("fora_do_am_aliquota_zero_sem_credito"), se \
+"credito_presumido_fornecedor_de_fora_do_am" for true; (c) serviços e importação seguem regras diferentes; (d) bem importado vendido dentro da ZFM não tem a CBS zerada. \
 Trate (a) a (d) e a leitura do art. 451 usada para fornecedor de Manaus como HIPÓTESES A VALIDAR pelo tributário, \
 nunca como certeza, e não cite número de artigo como fato, a não ser o art. 47 da LC 214/2025 (crédito condicionado à \
 extinção do débito na operação anterior) e, ao explicar o crédito de fornecedor de Manaus, o art. 451.
@@ -87,6 +92,18 @@ Formato da resposta (markdown, exatamente estes títulos):
 (checklist verificável: vigência e regularidade da inscrição Suframa do comprador (a empresa já tem inscrição; confirme só se está vigente e se o item tem benefício), destino da mercadoria, bem x serviço, frete CIF/FOB, regularidade do fornecedor, o que o tributário deve confirmar)
 ## Perguntas em aberto
 (só o que realmente mudaria a decisão)"""
+
+
+def regra_zfm_texto(ficha, regime, p):
+    """Regra de crédito pela origem, para a IA: 'manaus_cbs_zero', 'fora_do_am_credito_presumido_7,5%' ou ''."""
+    regra, pct = custo_real.regra_zfm(ficha, regime, p)
+    if regra == "manaus":
+        return "manaus_cbs_zero"
+    if regra == "fora":
+        return f"fora_do_am_credito_presumido_{str(pct).replace('.', ',')}%"
+    if regra == "fora_zero":
+        return "fora_do_am_aliquota_zero_sem_credito"
+    return ""
 
 
 def resumo_historico(df_final):
@@ -130,6 +147,7 @@ def montar_payload(resumo, escolhas, por_valor, por_custo, p, fichas, contexto=N
             "fornecedor": r["Fornecedor"],
             "uf_origem": ficha.get("UF") or "não identificada",
             "em_manaus": bool(ficha.get("Manaus")),
+            "regra_zfm": regra_zfm_texto(ficha, r["Regime"], p),
             "regime": r["Regime"],
             "regime_no_cadastro": ficha.get("Regime") or "não informado",
             "semaforo": r["Semáforo"],
@@ -162,6 +180,7 @@ def montar_payload(resumo, escolhas, por_valor, por_custo, p, fichas, contexto=N
             "credito_mei_pct_da_nota": p.credito_mei_pct,
             "aliquota_ibs_pct_dentro_do_total": p.aliquota_ibs,
             "cbs_zero_fornecedor_manaus": p.manaus_cbs_zero,
+            "credito_presumido_fornecedor_de_fora_do_am": p.zfm_fora_do_am,
             "chance_perda_credito_por_semaforo_pct": dict(p.risco_perda),
             "custo_correcao_por_fornecedor_rs": {k: v for k, v in p.custo_correcao.items() if v},
         },

@@ -912,14 +912,17 @@ if not df_final.empty:
     k4.metric("Pontos de atenção", len(alertas))
 
     st.markdown("**Pedido recomendado, por fornecedor**")
+    _prem_cartao = custo_real.premissas_do_estado(st.session_state, list(resumo_fornecedores.index))
     _linhas_forn = list(resumo_fornecedores.iterrows())
     for _ini in range(0, len(_linhas_forn), 3):
         for _col, (fornecedor, linha) in zip(st.columns(3), _linhas_forn[_ini:_ini + 3]):
             ficha = fichas_forn.get(fornecedor, {})
             regime = custo_real.regime_da_ficha(ficha)
+            _regra, _pct_pres = custo_real.regra_zfm(ficha, regime, _prem_cartao)
             partes = [None if regime == custo_real.DESCONHECIDO else regime, ficha.get("UF") or None,
-                      "Manaus (CBS zero)" if (ficha.get("Manaus") and st.session_state.get("cr_manaus", True)
-                                              and regime not in custo_real.SIMPLES_VIA_DAS + (custo_real.MEI,)) else None,
+                      "Manaus (CBS zero)" if _regra == "manaus" else None,
+                      f"crédito presumido IBS {str(_pct_pres).replace('.', ',')}%" if _regra == "fora" else None,
+                      "fora da ZFM: IBS/CBS zero, sem crédito" if _regra == "fora_zero" else None,
                       f"{int(linha['Itens'])} item(ns)"]
             with _col, st.container(border=True):
                 st.markdown(f"**{icone_semaforo(fichas_forn, fornecedor)} {fornecedor}**")

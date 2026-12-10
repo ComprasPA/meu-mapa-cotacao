@@ -58,6 +58,28 @@ def aliquotas_da_transicao(cbs_referencia=CBS_REFERENCIA_2027):
     return cbs + IBS_TRANSICAO, IBS_TRANSICAO
 
 
+# Fornecedor de fora da ZFM vendendo bem material industrializado de origem nacional a comprador habilitado na ZFM
+# (LC 214/2025, arts. 445 a 447): alíquotas de IBS e CBS zero na venda; o IBS pago na entrada no Amazonas (70% da
+# alíquota, art. 446) vira crédito do próprio comprador, então o efeito líquido é só o crédito presumido de IBS do
+# art. 447: 7,5% do valor da operação (Sul e Sudeste, exceto ES) ou 13,5% (Norte, Nordeste, Centro-Oeste e ES).
+# ATENÇÃO à vigência (art. 544 da LC 214): os arts. 446 e 447 só produzem efeitos a partir de 01/01/2029. Em 2027 e 2028
+# vale só o art. 445 (IBS e CBS zerados na venda): o fornecedor de fora do AM não destaca imposto e o comprador não tem
+# crédito algum dele (nem o presumido). O art. 451 (CBS zero de Manaus para Manaus) vale desde 2026.
+UFS_CREDITO_PRESUMIDO_7_5 = frozenset({"PR", "SC", "RS", "SP", "RJ", "MG"})
+UFS_CREDITO_PRESUMIDO_13_5 = frozenset({"AC", "AP", "PA", "RO", "RR", "TO", "AL", "BA", "CE", "MA", "PB", "PE", "PI",
+                                        "RN", "SE", "DF", "GO", "MT", "MS", "ES"})
+
+
+def credito_presumido_pct(uf):
+    """% de crédito presumido de IBS (art. 447) para a UF de origem; None se a UF é AM ou não identificada."""
+    uf = str(uf or "").upper()
+    if uf in UFS_CREDITO_PRESUMIDO_7_5:
+        return 7.5
+    if uf in UFS_CREDITO_PRESUMIDO_13_5:
+        return 13.5
+    return None
+
+
 @dataclass
 class Premissas:
     periodo: str = PLENO                  # só rótulo: as alíquotas efetivas estão em aliquota_total/aliquota_ibs
@@ -66,6 +88,7 @@ class Premissas:
     credito_mei_pct: float = 0.0          # % do valor da nota que o MEI gera de crédito
     aliquota_ibs: float = 17.7            # parte do IBS dentro da alíquota total (CBS = total - IBS)
     manaus_cbs_zero: bool = True          # compra de fornecedor de Manaus (comprador na ZFM): CBS zerada, só crédito de IBS
+    zfm_fora_do_am: bool = False   # fornecedor de fora do AM vendendo à ZFM (arts. 445-447): IBS/CBS zero; presumido só de 2029
     risco_perda: dict = field(default_factory=lambda: {
         "Verde": 0.0, "Amarelo": 5.0, "Sem dados": 10.0, "Vermelho": 100.0})  # % do crédito perdido
     custo_correcao: dict = field(default_factory=dict)  # {fornecedor: R$}
@@ -145,6 +168,36 @@ def parte_do_ibs(regime, p: Premissas, na_zfm=False):
     return min(p.aliquota_ibs, p.aliquota_total) / p.aliquota_total
 
 
+def regra_zfm(ficha, regime, p: Premissas):
+    """Regra de crédito pela origem do fornecedor, com o comprador na ZFM: ('manaus', None), ('fora', pct) ou ('', None).
+
+    'manaus': fornecedor de Manaus (art. 451, CBS zero; vale para regular, desconhecido e Simples híbrido).
+    'fora': fornecedor de outra UF, com crédito presumido de IBS (art. 447) de `pct`% do valor da operação (só no
+    regime pleno, pois o art. 447 produz efeitos a partir de 2029); 'fora_zero': a mesma venda na transição 2027-2028,
+    com IBS/CBS zerados (art. 445) e nenhum crédito."""
+    if ficha.get("Manaus") and p.manaus_cbs_zero and regime in (REGULAR, DESCONHECIDO) + SIMPLES_HIBRIDOS:
+        return "manaus", None
+    uf = str(ficha.get("UF") or "")
+    if p.zfm_fora_do_am and uf and uf != "AM" and credito_presumido_pct(uf) is not None:
+        if p.periodo == TRANSICAO:
+            return "fora_zero", None
+        return "fora", credito_presumido_pct(uf)
+    return "", None
+
+
+def rotulo_origem(ficha, regime, p: Premissas):
+    """Texto curto da origem e da regra de crédito: 'SP · crédito presumido 7,5%', 'AM · Manaus (CBS zero)'."""
+    uf = str(ficha.get("UF") or "") or "UF não identificada"
+    regra, pct = regra_zfm(ficha, regime, p)
+    if regra == "manaus":
+        return f"{uf} · Manaus (CBS zero)"
+    if regra == "fora":
+        return f"{uf} · fora da ZFM, crédito presumido de IBS {str(pct).replace('.', ',')}%"
+    if regra == "fora_zero":
+        return f"{uf} · fora da ZFM, IBS/CBS zero e sem crédito (presumido só a partir de 2029)"
+    return uf
+
+
 def calcular_linhas(cotacoes, fichas, p: Premissas):
     """Uma linha por cotação (item x fornecedor) com nota, crédito, perda esperada e custo real.
 
@@ -160,16 +213,22 @@ def calcular_linhas(cotacoes, fichas, p: Premissas):
         nota = float(row["Valor Cotado (R$)"]) * float(row["Qtd"])
         destacado, credito = credito_da_nota(nota, regime, p, na_zfm=bool(ficha.get("Manaus")))
         uf = str(ficha.get("UF") or "")
+        regra, pct_presumido = regra_zfm(ficha, regime, p)
         if p.credito_zero_fora_am and uf and uf != "AM" and regime in (REGULAR, DESCONHECIDO) + SIMPLES_HIBRIDOS:
-            destacado, credito = 0.0, 0.0
+            destacado, credito, regra = 0.0, 0.0, ""
+        elif regra == "fora":
+            destacado, credito = 0.0, nota * pct_presumido / 100      # alíquota zero na venda; só o crédito presumido
+        elif regra == "fora_zero":
+            destacado, credito = 0.0, 0.0                             # transição: IBS/CBS zero e sem crédito presumido
         if p.sem_credito:
             credito = 0.0
         risco = p.risco_perda.get(semaforo, p.risco_perda.get("Sem dados", 0.0))
         perda = credito * risco / 100
-        parte_ibs = parte_do_ibs(regime, p, na_zfm=bool(ficha.get("Manaus")))
+        parte_ibs = 1.0 if regra == "fora" else parte_do_ibs(regime, p, na_zfm=bool(ficha.get("Manaus")))
         linhas.append({
             "Item": row["Item"], "Código": row["Código"], "Descrição": row["Descrição"],
             "Qtd": float(row["Qtd"]), "Fornecedor": forn, "Regime": regime, "Semáforo": semaforo,
+            "UF": uf, "Origem": rotulo_origem(ficha, regime, p), "Regra ZFM": regra,
             "Valor unitário (R$)": float(row["Valor Cotado (R$)"]),
             "Nota (R$)": nota, "IBS/CBS destacado (R$)": destacado,
             "IBS destacado (R$)": destacado * parte_ibs, "CBS destacado (R$)": destacado * (1 - parte_ibs),
@@ -292,11 +351,11 @@ def cenarios_de_sensibilidade(cotacoes, fichas, p: Premissas):
                                     "custo (sem ressarcimento ou compensação); custo real = valor da nota",
          replace(p, risco_perda=risco, sem_credito=True)),
     ]
-    if ufs_fora:
+    if ufs_fora and not (p.zfm_fora_do_am and p.periodo == TRANSICAO):      # na transição a base já é "sem crédito"
         definicoes.append((
-            "ZFM: de fora do AM sem crédito", "Hipótese a validar: fornecedor regular de fora do AM destaca "
-            "IBS/CBS zero na remessa para a ZFM, então não gera crédito",
-            replace(p, risco_perda=risco, credito_zero_fora_am=True)))
+            "ZFM: de fora do AM sem crédito", "Desfavorável: fornecedor de fora do AM vende à ZFM com IBS/CBS zero "
+            "(art. 445) e o crédito presumido do art. 447 não é aproveitado, então não gera crédito",
+            replace(p, risco_perda=risco, credito_zero_fora_am=True, zfm_fora_do_am=False)))
     resultado = [_cenario(n, d, cotacoes, fichas, q) for n, d, q in definicoes]
     base = resultado[0]["_vencedores"]
     for c in resultado:
@@ -322,6 +381,7 @@ def premissas_do_estado(estado, fornecedores=()):
     p.credito_simples_pct = float(estado.get("cr_simples", p.credito_simples_pct))
     p.credito_mei_pct = float(estado.get("cr_mei", p.credito_mei_pct))
     p.manaus_cbs_zero = bool(estado.get("cr_manaus", p.manaus_cbs_zero))
+    p.zfm_fora_do_am = bool(estado.get("cr_zfm_fora", True))
     for nome, chave in (("Verde", "cr_r_verde"), ("Amarelo", "cr_r_amarelo"),
                         ("Sem dados", "cr_r_semdados"), ("Vermelho", "cr_r_vermelho")):
         p.risco_perda[nome] = float(estado.get(chave, p.risco_perda[nome]))
