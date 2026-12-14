@@ -15,6 +15,9 @@ from st_aggrid import AgGrid, GridOptionsBuilder, JsCode, StAggridTheme
 import gspread
 from google.oauth2.service_account import Credentials
 
+import recarregar_modulos
+recarregar_modulos.atualizar()   # publicação com o app no ar: recarrega os módulos locais que ficaram desatualizados
+
 from logica_cotacao import (
     _achar_coluna_normalizada,
     normalizar_codigo,
